@@ -2,38 +2,17 @@
 
 ## 목차
 
-- [시스템 정보](#시스템-정보)
 - [디스크 레이아웃](#디스크-레이아웃)
 - [재설치 시 핵심 단계](#재설치-시-핵심-단계)
 - [설치 후 검증 체크리스트](#설치-후-검증-체크리스트)
 - [Mac에서의 후속 설정](#mac에서의-후속-설정)
 - [복구 방법](#복구-방법)
-- [주요 설정 파일](#주요-설정-파일)
-
----
-
-## 시스템 정보
-
-| 항목 | 값 |
-|------|-----|
-| 호스트명 | greenhead-minipc |
-| 사용자 | greenhead |
-| Tailscale IP | 100.79.80.95 (`libraries/constants.nix`의 `network.minipcTailscaleIP`) |
-| SSH 접속 | `ssh minipc` |
 
 ---
 
 ## 디스크 레이아웃
 
-```
-NVMe (476.9GB) - /dev/nvme0n1
-├── nvme0n1p1: 512MB  vfat  /boot
-├── nvme0n1p2: 8GB    swap  [SWAP]
-└── nvme0n1p3: 468GB  ext4  /
-
-HDD (1.8TB) - /dev/sda
-└── sda1: 1.8TB ext4 → /mnt/data (⚠️ 보존!)
-```
+정본: `hosts/greenhead-minipc/disko.nix`(NVMe), `hosts/greenhead-minipc/default.nix`(HDD `/mnt/data`).
 
 > 파티션 번호 순서는 disko가 정한다 — `size = "100%"`인 root가 마지막으로 밀리므로 p2가 swap, p3가 `/`다.
 > 루트를 손으로 마운트할 때 p2를 쓰면 swap을 마운트하려다 실패한다 (실기 `lsblk` 대조 확인, 2026-09).
@@ -86,7 +65,7 @@ umount /mnt/old
 
 ### 3. disko로 NVMe 파티셔닝
 
-disko 설정은 flake에 이미 배선돼 있다 (`hosts/greenhead-minipc/default.nix`가 `disko.nix`를 import하고, `flake.nix`가 `disko.nixosModules.disko`를 포함). 따라서 disko.nix 파일을 개별 URL로 내려받지 않고 저장소를 그대로 지정한다 — 저장소 안에서 파일 경로가 바뀌어도 이 절차는 따라간다.
+disko.nix 파일을 개별 URL로 내려받지 않고 저장소를 그대로 지정한다 — 저장소 안에서 파일 경로가 바뀌어도 이 절차는 따라간다.
 
 확인 게이트 3 — 파티셔닝은 되돌릴 수 없다. 아래 명령을 먼저 실행해 disko가 어떤 device를 대상으로 하는지 직접 읽은 뒤에만 다음 블록으로 넘어간다.
 
@@ -177,7 +156,7 @@ ssh -T git@github.com   # "successfully authenticated" 문구 확인
 
 `nixos-install --flake`는 하드웨어 설정을 만들지 않는다 — nixpkgs의 `pkgs/by-name/ni/nixos-install/nixos-install.sh`에는 `nixos-generate-config` 호출이 없다. 따라서 재설치 직후에는 `/etc/nixos/hardware-configuration.nix` 자체가 없으므로, 부팅한 실기에서 직접 생성해 비교한다. `--show-hardware-config`는 파일을 쓰지 않고 stdout으로 뱉고, `--no-filesystems`는 `fileSystems`·`swapDevices`를 빼고 출력하므로 disko가 관리하는 항목을 손으로 지울 필요가 없다.
 
-clone 위치는 `~/Workspace/nixos-config`로 고정한다. `flake.nix`의 `workspaceDir`(118-119행)가 이 경로로 `nixosConfigPath`를 만들고 Home Manager의 `mkOutOfStoreSymlink` 타깃들이 그 값을 그대로 쓰기 때문에, 다른 곳에 clone하면 `nrs` 후 홈 디렉토리 심링크가 전부 dangling이 된다 (사용처 확인: `git grep -n nixosConfigPath`).
+clone 위치는 `~/Workspace/nixos-config`로 고정한다. `flake.nix`의 `workspaceDir`가 이 경로로 `nixosConfigPath`를 만들고 Home Manager의 `mkOutOfStoreSymlink` 타깃들이 그 값을 그대로 쓰기 때문에, 다른 곳에 clone하면 `nrs` 후 홈 디렉토리 심링크가 전부 dangling이 된다 (사용처 확인: `git grep -n nixosConfigPath`).
 
 ```bash
 git clone git@github.com:greenheadHQ/nixos-config.git ~/Workspace/nixos-config
@@ -275,14 +254,3 @@ sudo nixos-rebuild switch --rollback
 # 가비지 컬렉션
 nix-collect-garbage -d
 ```
-
----
-
-## 주요 설정 파일
-
-| 파일 | 용도 |
-|------|------|
-| `hosts/greenhead-minipc/default.nix` | 호스트 설정 |
-| `hosts/greenhead-minipc/disko.nix` | 디스크 파티셔닝 |
-| `hosts/greenhead-minipc/hardware-configuration.nix` | 하드웨어 설정 |
-| `modules/nixos/configuration.nix` | NixOS 공통 설정 |

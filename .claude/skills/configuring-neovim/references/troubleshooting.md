@@ -8,6 +8,7 @@
 - [lazy-lock.json 호스트 간 충돌](#lazy-lockjson-호스트-간-충돌)
 - [심볼릭 링크 깨짐 (~/.config/nvim)](#심볼릭-링크-깨짐-confignvim)
 - [Termius 키 제한](#termius-키-제한)
+- [클립보드](#클립보드)
 - [한국어 IME 전환](#한국어-ime-전환)
 - [플러그인 업데이트](#플러그인-업데이트)
 - [Nix 빌드 실패 (extraPackages)](#nix-빌드-실패-extrapackages)
@@ -65,15 +66,7 @@ nvim -c ':!which gcc'
 :Mason  " 이 명령이 동작하면 비활성화 실패
 ```
 
-확인: 현재 로드된 `lua/plugins/disabled.lua`가 아래 spec을 포함하는지, 다른 spec이 같은 플러그인의 `name`이나 `enabled`를 재정의하는지 확인한다. lazy.nvim은 기본적으로 repo 이름으로 병합하므로 owner만 옛 이름이라는 이유로 비활성화가 실패하지는 않는다.
-
-저장소 주소는 현재 upstream인 `mason-org`로 유지한다.
-
-```lua
--- lua/plugins/disabled.lua
-{ "mason-org/mason.nvim", enabled = false },
-{ "mason-org/mason-lspconfig.nvim", enabled = false },
-```
+확인: 현재 로드된 `lua/plugins/disabled.lua`가 Mason spec을 포함하는지, 다른 spec이 같은 플러그인의 `name`이나 `enabled`를 재정의하는지 확인한다.
 
 ## lazy-lock.json 호스트 간 충돌
 
@@ -105,6 +98,12 @@ nrs                     # Home Manager가 심볼릭 링크 재생성
 | OSC 52 미지원 | 알려진 Termius 제한. nvim `y`가 기기 클립보드에 닿지 않는다. tmux 밖 nvim의 `p`는 터미널에 묻지 않고 nvim 안의 마지막 복사 내용을 쓰므로 기다리지 않는다 |
 | 한글 입력 깨짐 | 알려진 Termius 제한. 영문으로 입력 후 변환 |
 
+## 클립보드
+
+provider는 `lua/config/options.lua`가 환경별로 정한다.
+
+- 확인: `:checkhealth vim.provider`의 Clipboard 항목
+
 ## 한국어 IME 전환
 
 외부 앱에서 한글을 쓰다가 Neovim으로 돌아왔을 때 Normal 모드에서 키맵이 동작하지 않는 문제.
@@ -123,13 +122,6 @@ nixpkgs는 Swift 빌드 실패로 Homebrew 전용. 수동 설치가 필요한 �
 brew tap laishulu/homebrew && brew install laishulu/homebrew/macism
 ```
 
-현재 구조 (macOS 전용, `macism` 필수):
-
-| 레이어 | 도구 | 파일 | 역할 |
-|--------|------|------|------|
-| 1차 | FocusGained autocmd | `autocmds.lua` | 외부 앱 복귀 시 영문 전환 → 내장/플러그인 명령 정상 동작 |
-| 2차 | im-select.nvim | `editor.lua` | Insert↔Normal 전환 시 IM 자동 전환 |
-
 진단:
 ```vim
 " FocusGained autocmd 확인
@@ -140,8 +132,6 @@ macism    " 현재 입력소스 ID 출력
 ```
 
 langmap/langmapper를 사용하지 않는 이유: 한글 IME는 자음 입력 시 조합(pre-edit) 상태로 대기하여 Neovim에 즉시 전달되지 않음. 이로 인해 `<leader>ff` 같은 키맵에서 extra keystroke가 필요해짐. 러시아어(키릴)와 달리 1:1 매핑이 불가능한 한글 IME의 근본 제약.
-
-일반적인 NixOS SSH 세션처럼 macism이 없는 환경에서는 FocusGained 전환을 등록하지 않고 im-select도 조용히 건너뛴다. macism이 있는 Mac SSH 세션에서도 SSH 여부와 관계없이 전환을 시도한다.
 
 ## 플러그인 업데이트
 
@@ -179,13 +169,6 @@ nix build nixpkgs#vtsls
 
 해결: `gcc`를 Linux 전용으로 변경. macOS는 clang이 이미 있어 tree-sitter 파서 컴파일이 가능하다.
 
-```nix
-extraPackages = with pkgs; [ ... ]
-++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
-  gcc  # NixOS 전용
-];
-```
-
 예방: extraPackages에 C/C++ 컴파일러나 대형 빌드 도구를 추가할 때는 반드시 플랫폼 조건을 확인할 것. `pkgs.stdenv.hostPlatform.isLinux` / `pkgs.stdenv.hostPlatform.isDarwin`으로 분기.
 
 ## marksman이 Swift 소스 빌드를 트리거 (빌드 실패)
@@ -199,27 +182,11 @@ error: Cannot build swift-5.10.1.drv
 
 해결: `marksman` → `markdown-oxide`(Rust)로 교체. dotnet/Swift 의존성 없이 동일 기능 제공.
 
-```nix
-# default.nix
-markdown-oxide  # marksman 대신 사용
-
-# lsp.lua
-markdown_oxide = {},
-marksman = { enabled = false },
-```
-
 교훈: extraPackages 추가 시 `nix path-info -r nixpkgs#패키지명 | grep -ci swift` 등으로 무거운 의존성 체인이 없는지 사전 확인할 것.
 
 ## indent-blankline은 disabled 상태
 
-현행 구성은 `indent-blankline.nvim`을 직접 설정하지 않습니다. `modules/shared/programs/neovim/files/nvim/lua/plugins/disabled.lua`에서 비활성화하고, LazyVim v14+의 `snacks.indent`를 사용합니다.
-
-```bash
-grep -n "indent-blankline" modules/shared/programs/neovim/files/nvim/lua/plugins/disabled.lua
-rg -n "snacks.nvim|indent" modules/shared/programs/neovim/files/nvim/lua/plugins
-```
-
-따라서 `main = "ibl"`을 추가하는 방식의 해결책은 현재 구성에 맞지 않습니다. indent 관련 문제가 있으면 `snacks.nvim` 설정과 LazyVim 기본 동작을 먼저 확인합니다.
+`main = "ibl"`을 추가하는 방식의 해결책은 현재 구성에 맞지 않습니다. indent 관련 문제가 있으면 `snacks.nvim` 설정과 LazyVim 기본 동작을 먼저 확인합니다.
 
 ## tree-sitter CLI 누락 (파서 컴파일 불가)
 
@@ -235,13 +202,6 @@ Unmet requirements for nvim-treesitter main:
 
 해결: `default.nix`의 `extraPackages`에 `tree-sitter` 추가.
 
-```nix
-extraPackages = with pkgs; [
-  tree-sitter  # nvim-treesitter 파서 컴파일 CLI
-  # ...
-];
-```
-
 참고: nixpkgs의 tree-sitter 버전이 nvim-treesitter 요구 버전(>= 0.26.1)보다 낮을 수 있음. `:checkhealth nvim-treesitter`로 버전 호환성 확인 필요.
 
 ## mini.surround 조직 이름 변경 경고
@@ -251,14 +211,7 @@ Plugin echasnovski/mini.surround was renamed to nvim-mini/mini.surround
 Please update your config for LazyVim
 ```
 
-조직 이전을 알리는 경고다. 현재 저장소는 `nvim-mini/mini.surround`이므로 spec의 주소를 갱신한다. lazy.nvim은 기본적으로 repo 이름으로 병합하므로 이 경고를 비활성화 매칭 실패와 동일시하지 않는다.
-
 해결: `disabled.lua`에서 조직명 변경.
-
-```lua
--- 현재 공식 저장소
-{ "nvim-mini/mini.surround", enabled = false }
-```
 
 교훈: LazyVim 업데이트 후 플러그인 조직 이전 경고가 나타나면 `disabled.lua`의 `owner/repo`를 확인할 것.
 
@@ -270,7 +223,7 @@ Please update your config for LazyVim
 
 ## 파일 저장
 
-`:w` 입력 후 Enter. LazyVim은 Insert 모드를 벗어나면 자동 저장하므로, 보통은 직접 저장할 필요 없다.
+`:w` 입력 후 Enter. `auto-save.nvim`(`editor.lua`)이 Insert 모드를 벗어나거나 텍스트를 바꾸면 자동 저장하므로, 보통은 직접 저장할 필요 없다.
 
 ## 터미널 true color
 
@@ -309,7 +262,7 @@ echo -e "\033[38;2;255;100;0mTRUECOLOR\033[0m"
 
 증상: 파일 탐색기에서 숨김 파일이 안 보인다.
 
-해결: `editor.lua`의 `opts.picker.sources.explorer.hidden/ignored`로 dotfile과 gitignored 파일을 기본 표시한다. 안 보인다면 탐색기에서 `H`로 숨김 파일, `I`로 gitignored 파일 토글을 확인.
+해결: 탐색기에서 `H`로 숨김 파일, `I`로 gitignored 파일 토글을 확인.
 
 ## 버퍼 탐색 불가
 
@@ -338,24 +291,7 @@ nvim
 
 증상: `~/.markdownlint.jsonc`에서 규칙을 비활성화했는데 nvim에서 여전히 경고 표시.
 
-원인: markdownlint-cli2는 홈 디렉토리 설정을 자동 검색하지 않음. 프로젝트 디렉토리에서 상위로만 검색.
-
 해결: `lua/plugins/lint.lua`에서 nvim-lint의 markdownlint-cli2에 `--config` 옵션 추가.
-
-```lua
-return {
-  {
-    "mfussenegger/nvim-lint",
-    opts = {
-      linters = {
-        ["markdownlint-cli2"] = {
-          prepend_args = { "--config", vim.fn.expand("~/.markdownlint.jsonc") },
-        },
-      },
-    },
-  },
-}
-```
 
 진단:
 ```vim

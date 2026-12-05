@@ -21,30 +21,19 @@ sudo에서 SSH_AUTH_SOCK 유실
 - 해결: `sudo -E` 또는 sudoers에서 `SSH_AUTH_SOCK` 유지 설정
 
 macOS MiniPC 경로는 interactive와 automation child가 다름
-- interactive Ghostty의 `ssh minipc`는 기존 1Password agent(mac-ssh)+preflight를 유지한다.
-- personal Claude Remote Control/Codex launcher child와 Claude background child는 private
-  dispatcher와 dedicated `minipc-headless` key(`IdentityAgent none`)를 사용한다. Claude
-  background tool은 PTY 안에서 실행되고 launcher marker가 없을 수 있으므로, TTY 여부만으로
+- Claude background tool은 PTY 안에서 실행되고 launcher marker가 없을 수 있으므로, TTY 여부만으로
   interactive라고 판정하지 않는다. Claude shell snapshot의 `export PATH=`는 zsh 평가
   결과가 아니라 claude 프로세스가 상속한 env PATH의 리터럴 기록이다(2026-08-24 실측 —
   셸에 PATH를 묻는 분기는 Windows 전용). 터미널 기원 claude의 snapshot에는 생성
   시점에 dispatcher가 없고, claude-rc 계열 기원은 launcher가 주입한 env PATH 상속으로
   vendor 라인에 이미 포함될 수 있다.
-  이 automation 경로는 1Password GUI를 기다리지 않는다.
-- dispatcher는 목적지 이름을 글자 그대로 거른다. MiniPC 이름(`minipc`, MagicDNS 짧은 이름·FQDN)은
-  `constants.network.minipcSshHostAliases` 한 곳에서 ssh config의 minipc Host 블록과 dispatcher
-  관리 대상으로 함께 배포된다(eval Test D35). 목록 밖 이름으로 접속하면 `Host *`의 1Password agent로
+- `constants.network.minipcSshHostAliases` 목록 밖 이름으로 접속하면 `Host *`의 1Password agent로
   새어 `signing failed ... communication with agent failed`로 실패한다.
-- snapshot 계층 PATH 방어는 멱등 append 수리 2층이다: home.activation(nrs 시점 일괄)과
-  launchd WatchPaths agent(신규 snapshot 상시, `org.nix-community.home.claude-snapshot-path-repair`).
-  배포 뒤 actual child의 `command -v ssh`가 여전히 raw SSH면 snapshot recovery marker,
+- 배포 뒤 actual child의 `command -v ssh`가 여전히 raw SSH면 snapshot recovery marker,
   파일 metadata, 그리고 `launchctl print gui/$(id -u)/org.nix-community.home.claude-snapshot-path-repair`
   출력으로 repair agent 로드 여부를 확인하되, 실행 중 앱/bridge를 임의로 재시작하지 않는다.
-- automation 경로는 인증 성립까지만 15초 deadline을 적용하고, 인증 뒤 장시간 command는 자르지 않는다.
 - 명시적 무인 표식(`NIXOS_CONFIG_HEADLESS_SSH=1`) 또는 `CODEX_PROGRAMMATIC`이 있는
-  MiniPC 직접 호출은 SSH config의 조건부 identity 선택으로 보완한다. `CODEX_CI`만으로는
-  무인 세션으로 판정하지 않는다. `/usr/bin/ssh`, scp, sftp도 기존 headless 키와
-  `IdentityAgent none`, `BatchMode yes`를 사용하며 대화형 master를 재사용하지 않는다.
+  MiniPC 직접 호출은 SSH config의 조건부 identity 선택으로 보완한다.
   이 보완은 키 선택만 담당한다. 인증-only deadline과 옵션 검사가 필요하면 계속
   PATH의 `ssh` dispatcher를 사용한다. 명시적 `-F`/`-o`는 기본 config를 덮어쓸 수 있다.
 - `HEADLESS_SSH_AUTH_TIMEOUT`이면 actual child의 `command -v ssh` → agenix
@@ -52,7 +41,6 @@ macOS MiniPC 경로는 interactive와 automation child가 다름
 - `minipc-emergency`는 interactive 수동 복구 전용이다. headless key나 자동 fallback으로 재사용하지 않는다.
 
 NixOS에서 SSH 키 자동 로드 실패
-- NixOS는 launchd가 아니라 `services.ssh-agent` + `programs.keychain`으로 키 로드
 - 수동 로드: `ssh-add $HOME/.ssh/id_ed25519`
 
 ## 빠른 참조
@@ -72,6 +60,9 @@ ssh-add -d $HOME/.ssh/id_ed25519
 
 ### Tailscale 상태
 
+이 저장소는 macOS의 Tailscale 앱 설치를 선언적으로 관리하지 않습니다.
+macOS에서는 Tailscale 앱 또는 CLI로 로그인 상태를 유지하면 됩니다.
+
 ```bash
 # 연결 상태 확인
 tailscale status
@@ -82,22 +73,6 @@ tailscale up
 # IP 확인
 tailscale ip -4
 ```
-
-### SSH 설정 파일
-
-| 파일 | 용도 |
-|------|------|
-| `$HOME/.ssh/config` | SSH 호스트 설정 |
-| `$HOME/.ssh/mac-ssh.pub` | macOS `minipc` IdentityFile 고정용 공개키 (`constants.sshDeviceKeys.macSsh`에서 생성) |
-| `$HOME/.ssh/minipc-headless` | personal automation 전용 agenix materialization; 내용 출력 금지 |
-| `$HOME/.ssh/emergency_ed25519` | 1Password 장애 시 `minipc-emergency` fallback 개인 키 |
-| `$HOME/.ssh/id_ed25519` | NixOS/GitHub 로컬 개인 키 |
-| `$HOME/.ssh/authorized_keys` | 인증된 키 (서버) |
-| `modules/darwin/programs/ssh/default.nix` | macOS 1Password SSH agent/host 설정 |
-| `modules/nixos/programs/ssh-client/default.nix` | NixOS SSH 클라이언트 설정 |
-| `modules/nixos/programs/tailscale.nix` | NixOS Tailscale VPN + 방화벽 설정 |
-| `modules/nixos/home.nix` | NixOS `services.ssh-agent`/`programs.keychain` 설정 |
-| `libraries/constants.nix` | SSH 공개키, 1Password agent socket, Tailscale IP 단일 소스 |
 
 ### authorizedKeys 추가 (NixOS)
 
@@ -110,14 +85,12 @@ users.users.${username}.openssh.authorizedKeys.keys = with constants.sshDeviceKe
 ];
 ```
 
-공개키 문자열은 직접 하드코딩하지 말고 `libraries/constants.nix`의 `sshDeviceKeys`를 참조한다. 실제 MiniPC 구성은 `hosts/greenhead-minipc/default.nix` 기준.
+실제 MiniPC 구성은 `hosts/greenhead-minipc/default.nix` 기준.
 
 ### `minipc-headless` rotate/revoke runbook
 
-이 키는 일반 SSH·emergency key와 혼용하지 않는다. private material의 SSOT는
-`secrets/minipc-headless.age`, recipient는 `constants.sshKeys.macbook`, personal Mac
-materialization은 `~/.ssh/minipc-headless` mode 0400이다. key 본체를 출력하거나 평문 파일로
-Git에 추가하지 않는다.
+SSOT: `secrets/secrets.nix`(`minipc-headless.age` 선언), `modules/shared/programs/secrets/default.nix`.
+key 본체를 출력하거나 평문 파일로 Git에 추가하지 않는다.
 
 - `rotate`: credential/server mutation 직전에 action-time 확인을 받는다. 새 전용 key의
   restricted candidate 공개키를 기존 엔트리와 함께 MiniPC에 먼저 배포한다. private key는
@@ -152,4 +125,4 @@ Git에 추가하지 않는다.
 ## 레퍼런스
 
 - 트러블슈팅: [references/troubleshooting.md](references/troubleshooting.md)
-- Tailscale 설정: [references/tailscale.md](references/tailscale.md)
+- SSH·Tailscale 설정 정본: `modules/darwin/programs/ssh/default.nix`, `modules/nixos/programs/ssh-client/default.nix`, `modules/nixos/programs/tailscale.nix`, `modules/nixos/home.nix`

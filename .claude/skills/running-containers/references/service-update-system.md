@@ -1,125 +1,21 @@
 # 통합 서비스 업데이트 시스템
 
-## 개요
-
-Immich, Uptime Kuma, Copyparty, Karakeep 4개 컨테이너 서비스가 `service-lib.sh` 공통 라이브러리를 공유하는 업데이트 인프라.
-
-- 버전 체크 (자동): 매일 GitHub Releases API로 최신 버전 확인 → Pushover 알림
-- 업데이트 (수동): `sudo <서비스>-update` 명령으로 안전한 업데이트
-- 모든 컨테이너 이미지는 pinned tag (rolling `:latest`/`:release` 아님). update 스크립트는 설정된
-  pinned 이미지를 pull → digest 비교하므로 같은 태그의 재빌드만 반영한다. 새 버전 반영은
-  해당 서비스 모듈(`modules/nixos/programs/docker/*.nix`)의 image 태그 수정 후 `nrs`.
-
-## 아키텍처
-
-```
-modules/nixos/lib/
-├── service-lib.sh            ← 공통 셸 라이브러리
-├── service-lib.nix           ← Nix wrapper (writeText)
-├── mk-update-module.nix      ← 업데이트 모듈 생성 헬퍼
-└── generic-version-check.sh  ← 공통 버전 체크 스크립트
-
-modules/nixos/programs/
-├── immich-update/
-│   ├── default.nix           ← NixOS 모듈 (독자 구현, Immich API 사용)
-│   └── files/
-│       ├── version-check.sh  ← Immich 전용 버전 체크
-│       └── update-script.sh  ← 수동 업데이트
-├── uptime-kuma-update/
-│   ├── default.nix           ← mk-update-module.nix 사용
-│   └── files/
-│       └── update-script.sh  ← 수동 업데이트 (SQLite 백업 포함)
-├── copyparty-update/
-│   ├── default.nix           ← mk-update-module.nix 사용
-│   └── files/
-│       └── update-script.sh  ← 수동 업데이트
-└── karakeep-update/
-    ├── default.nix           ← mk-update-module.nix 사용
-    └── files/
-        └── update-script.sh  ← 수동 업데이트
-```
-
-### mk-update-module.nix
-
-Copyparty, Uptime Kuma, Karakeep 등 GitHub Releases 기반 서비스의 공통 패턴을 추출한 헬퍼. 서비스명, GitHub 레포, 시크릿 등을 파라미터로 전달하면 systemd service/timer, tmpfiles, agenix 시크릿, update 래퍼를 자동 생성.
-
-Immich는 Immich API로 현재 버전을 확인하는 고유 로직이 있어 독자 구현 유지.
-
 ## 공통 라이브러리 (service-lib.sh)
-
-각 서비스에서 `source "$SERVICE_LIB"`로 로드. 환경변수 `SERVICE_LIB`는 systemd environment 또는 래퍼 스크립트에서 주입.
-
-| 함수 | 용도 |
-|------|------|
-| `send_notification()` | Pushover 알림 (기본 priority `-1` 무음) |
-| `fetch_github_release()` | GitHub API → 전역변수 `GITHUB_LATEST_VERSION`, `GITHUB_RESPONSE` 설정 |
-| `get_image_digest()` | podman inspect로 컨테이너 이미지 digest 반환 |
-| `check_watchdog()` | 3일 이상 실패 시 경고 알림 |
-| `check_initial_run()` | 최초 실행 시 현재 버전과 조회 성공 시각 기록 (알림 없음) |
-| `record_success()` | last-success 타임스탬프 갱신 |
-| `http_health_check()` | HTTP 200 응답 대기 (헬스체크) |
 
 ### 주의사항
 
-- subshell 호출 금지: `$(fetch_github_release ...)` → 전역변수 손실. 반드시 직접 호출
 - `[ ] && action` 패턴 금지: `set -e`에서 조건 불일치 시 exit 1. 반드시 `if`문 사용
 - PUSHOVER_TOKEN/USER 사전 로드: ERR trap보다 먼저 `source "$PUSHOVER_CRED_FILE"` 필요
 
 ## 서비스별 차이점
 
-### Immich
-
-- 현재 버전 확인: Immich API (`/api/server/version`) → `major.minor.patch`
-- 알림 형태: "현재: v<현재 버전> → 최신: v<최신 버전>" (현재/최신 모두 표시)
-- 업데이트: DB 백업(pg_dump) → 이미지 pull 2개 → 재시작 → API 헬스체크
-- Tailscale 대기: version-check에 `ExecStartPre` tailscale-wait 포함
-
-### Uptime Kuma
-
-- 현재 버전 확인: pinned image tag 기준 (update 스크립트가 태그에서 추출). GitHub latest는 알림용
-- 알림 형태: "v<최신 버전> 출시됨" (현재 버전 미표시)
-- 메이저 불일치 감지 (`DETECT_MAJOR_MISMATCH`): pinned tag 메이저 ≠ GitHub latest 메이저 → 추가 안내 포함
-- 업데이트: pinned 이미지 pull → digest 비교 → stop → SQLite 백업(`kuma.db` gzip) → start → HTTP 헬스체크
-- ERR trap 복구: 실패 시 컨테이너 자동 재시작 (모니터링 서비스 가용성 보장)
-- Tailscale 불필요: localhost + 인터넷만 사용
-
-### Copyparty
-
-- 현재 버전 확인: pinned image tag 기준 (update 스크립트가 태그에서 추출). GitHub latest는 알림용
-- 알림 형태: "v<최신 버전> 출시됨"
-- 업데이트: pinned 이미지 pull → digest 비교 → 재시작 → HTTP 헬스체크 (백업 없음)
-- ERR trap 복구: 실패 시 컨테이너 자동 재시작
-- Tailscale 불필요: localhost + 인터넷만 사용
-
 ### Karakeep
 
-- 현재 버전 확인: pinned image tag 기준 (update 스크립트가 태그에서 추출). GitHub latest는 알림용
-- 알림 형태: "v<최신 버전> 출시됨"
-- 업데이트: pinned 이미지 pull → digest 비교 → 재시작 → HTTP 헬스체크 (백업 없음)
-- 실행 명령: `sudo karakeep-update --ack-bridge-risk` (`--ack-bridge-risk` 없이 실행 불가)
-- ERR trap 복구: 실패 시 컨테이너 자동 재시작
-- Tailscale 불필요: localhost + 인터넷만 사용
-- ⚠️ 업데이트 후 필수 확인: `karakeep-log-monitor` 서비스가 의존하는 로그 패턴 검증 필요 — `hosting-karakeep` 스킬의 "업데이트 시 주의사항" 섹션 참조. 로그 형식 변경 시 모니터 regex 수정 + 서비스 재시작 필요.
+- ⚠️ 업데이트 후 필수 확인: `karakeep-log-monitor` 서비스가 의존하는 로그 패턴 검증 필요 — [hosting-karakeep update-guide.md](../../hosting-karakeep/references/update-guide.md) 참조. 로그 형식 변경 시 모니터 regex 수정 + 서비스 재시작 필요.
 - ⚠️ fallback 자동 재연결 점검: `karakeep-fallback-sync`가 URL 추출/매칭을 사용하므로, 업데이트 후 `journalctl -u karakeep-fallback-sync`로 재연결 성공/보류 로그 확인 필요.
 - ⚠️ SingleFile 대용량 분기 점검: `karakeep-singlefile-bridge`가 `/api/v1/bookmarks/singlefile`를 우회 처리하므로, 업데이트 후 `systemctl status karakeep-singlefile-bridge` 및 `journalctl -u karakeep-singlefile-bridge` 확인 필요.
 
-## 타이머 분산
-
-| 서비스 | OnCalendar | RandomizedDelaySec |
-|--------|------------|-------------------|
-| Immich | `*-*-* 03:00:00` | 5m |
-| Uptime Kuma | `*-*-* 03:30:00` | 5m |
-| Copyparty | `*-*-* 04:00:00` | 5m |
-| Karakeep | `*-*-* 06:00:00` | 5m |
-
 ## agenix 시크릿
-
-| 시크릿 | 정의 위치 | 용도 |
-|--------|----------|------|
-| `pushover-immich` | `immich.nix` | Immich 업데이트/클린업 알림 |
-| `pushover-uptime-kuma` | `uptime-kuma-update/default.nix` | Uptime Kuma 업데이트 알림 |
-| `pushover-copyparty` | `copyparty-update/default.nix` | Copyparty 업데이트 알림 |
-| `pushover-karakeep` | `karakeep-update/default.nix` | Karakeep 업데이트 알림 |
 
 `age.identityPaths`는 `modules/nixos/configuration.nix`에서 시스템 공통으로 정의한다. 새 서비스 모듈에서 중복 정의하지 않는다.
 
@@ -141,21 +37,6 @@ systemctl list-timers | grep version-check
 # 시크릿 확인
 sudo ls -la /run/agenix/ | grep pushover
 ```
-
-### "Already notified" 반복 시
-
-초기 실행 후 last-notified-version에 기록된 버전과 동일 → 정상.
-새 버전이 출시되면 자동 알림.
-
-```bash
-cat /var/lib/<서비스>-update/last-notified-version
-```
-
-### 이미지 digest 변경 감지 안 됨
-
-`sudo <서비스>-update`에서 "Image unchanged"가 나오면 현재 고정 태그의 이미지 digest가 같다는 뜻이다.
-GitHub의 새 버전을 적용하려면 해당 서비스 모듈의 image 태그를 수정하고 `nrs`로 반영한다.
-같은 태그의 재빌드를 기다리는 경우에만 해당 태그의 이미지 빌드·게시 상태를 확인한다.
 
 ### 새 서비스 추가 시
 

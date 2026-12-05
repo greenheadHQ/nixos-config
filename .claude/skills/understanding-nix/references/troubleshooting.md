@@ -38,7 +38,7 @@ lefthook: command not found
 ```bash
 # 1. 표준 도구 환경을 준비할 때 프로젝트 디렉토리에서 direnv 허용
 cd ~/Workspace/nixos-config
-direnv allow
+direnv allow   # ~/Workspace 하위는 whitelist로 자동 허용되어 보통 불필요
 
 # 2. 환경 활성화 확인
 which gitleaks
@@ -52,12 +52,12 @@ direnv가 설치되지 않은 경우:
 
 ```bash
 # nrs 실행하여 direnv 설치
-echo "Y" | nrs
+nrs
 
 # 터미널 재시작 (zsh hook 로드)
 exec zsh
 
-# 다시 direnv allow
+# ~/Workspace 밖의 프로젝트라면 direnv allow
 direnv allow
 ```
 
@@ -162,17 +162,7 @@ nrs --offline
 - activation의 native CLI 최초 설치·Homebrew 조회 등은 별도 동작이므로 전체 실행의 네트워크 접근을 막지는 않는다.
 - 과거 관측치: 약 3분 → 약 10초. 캐시와 activation 상태에 따라 달라지며 현재 성능을 보장하지 않는다.
 
-방법 2: 병렬 다운로드 설정 증가
-
-`modules/shared/configuration.nix`:
-
-```nix
-nix.settings = {
-  max-substitution-jobs = 128;  # 기본값 16
-  http-connections = 50;        # 기본값 25
-  download-buffer-size = 256 * 1024 * 1024; # 기본값 64 MiB
-};
-```
+방법 2: 병렬 다운로드 설정 증가 (`modules/shared/configuration.nix`의 `nix.settings`)
 
 방법 3: GitHub 토큰 설정 (rate limit 해제)
 
@@ -246,7 +236,6 @@ nrs
 
 ## 상세 에러 확인
 
-`nrs`는 `--offline` / `--force` / `--cores N` / `-h`/`--help`만 받으므로 `--show-trace`를 전달할 수 없습니다 (전체 목록은 `nrs --help`).
 스택 추적이 필요하면 switch 없이 빌드만 실행합니다 (호스트명은 `scutil --get LocalHostName`):
 
 ```bash
@@ -364,7 +353,7 @@ error: file 'nixos-config' was not found in the Nix search path
 
 | 항목 | 전통적 NixOS | Flake 기반 NixOS (현재) |
 |------|-------------|----------------------|
-| 설정 파일 | `/etc/nixos/configuration.nix` | `~/nixos-config/flake.nix` |
+| 설정 파일 | `/etc/nixos/configuration.nix` | `~/Workspace/nixos-config/flake.nix` |
 | 빌드 명령 | `nixos-rebuild switch` | `nixos-rebuild switch --flake .#hostname` |
 | 설정 위치 | 로컬 | Git 저장소 |
 

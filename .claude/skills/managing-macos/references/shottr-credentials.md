@@ -1,8 +1,6 @@
 # Shottr 크레덴셜 관리 (상세)
 
-## 샌드박스 앱 구조
-
-Shottr는 macOS 샌드박스 앱이며 plist가 `~/Library/Containers/cc.ffitch.shottr/Data/Library/Preferences/cc.ffitch.shottr.plist`에 저장됩니다. `~/Library/Preferences/`에는 존재하지 않습니다. 일반 설정과 수동 진단 read는 `defaults`를 사용하지만, 라이센스 pre-fill은 비밀값을 argv에 싣지 않도록 전용 CFPreferences writer에 stdin으로 전달합니다.
+정본: `modules/darwin/programs/shottr/default.nix`, sandbox plist 위치는 `libraries/constants.nix`의 `macos.paths.shottrPreferencesTargetRelative`.
 
 ## 라이센스 이중 저장 구조
 
@@ -17,18 +15,10 @@ Shottr는 macOS 샌드박스 앱이며 plist가 `~/Library/Containers/cc.ffitch.
 - "Registered to:" 이메일은 Keychain (`Shottr-vault`)에서 읽힘 -- defaults의 `kc-vault`와 무관
 - `kc-vault`(defaults)의 정확한 역할은 불명 (Activate 시 서버 통신 데이터 캐시로 추정). 안전을 위해 둘 다 기록
 
-## Nix 관리 전략
-
-container preferences의 `kc-license`와 `kc-vault`를 pre-fill합니다. 전용 writer는 대상 preference basename과 key만 argv로 받고 값은 stdin으로 읽습니다. 완전 자동 활성화는 불가능하지만(Keychain은 Nix로 관리 불가), 새 맥북에서 라이센스 키를 기억/입력할 필요 없이 Activate 버튼 1회 클릭만으로 활성화할 수 있습니다.
-
 ## HM activation에서의 주의사항
 
 - Home Manager activation 스크립트는 최소한의 PATH로 실행 -> macOS 시스템 명령어는 절대 경로 필수 (`/usr/bin/defaults`, `/usr/bin/killall`)
 - `defaults write`에서 `{...}` 패턴은 plist dictionary로 해석 시도 -> JSON 형태 문자열은 반드시 `-string` 플래그 명시
-- Shottr 라이센스와 vault 값은 `/usr/bin/defaults ... -string "$secret"` 형태로 전달하지 않는다.
-  Nix가 빌드한 native writer에 `builtin printf`의 stdin으로 넘겨 process argv와 경고 로그에서
-  값을 제외한다. inherited/exported `kc_license`/`kc_vault`도 caller와 helper subshell에서 제거해
-  timeout/writer child environment에 값을 복제하지 않는다.
 - Shottr container의 `defaults` read/write는 `SystemPolicyAppData` prompt를 만들 수 있으므로,
   activation은 Nix store의 GNU timeout을 사용하고 수동 진단은 repo devShell에서
   `timeout -k 5s 30s`로 감싼다. bare `defaults` 호출은 사용하지 않는다.

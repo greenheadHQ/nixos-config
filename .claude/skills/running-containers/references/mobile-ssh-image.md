@@ -24,19 +24,7 @@ WebFetch는 Anthropic 서버에서 실행되어 Tailscale 내부 IP에 접근 �
 매일 07:00 KST "Claude Code Temp" 앨범 전체 삭제 + Pushover 알림
 ```
 
-## 경로 변환 (중요)
-
-Immich API가 반환하는 `originalPath`:
-```
-/usr/src/app/upload/upload/UUID/xx/xx/file.png
-```
-
-호스트에서 접근 가능한 경로:
-```
-/var/lib/docker-data/immich/upload-cache/UUID/xx/xx/file.png
-```
-
-변환 규칙: `/usr/src/app/upload/upload/` → `/var/lib/docker-data/immich/upload-cache/`
+경로 변환 기준: `modules/nixos/programs/docker/immich.nix`의 `immich-server` volumes.
 
 ## 상세 설정
 

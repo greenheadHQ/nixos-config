@@ -2,125 +2,14 @@
 
 ## 개요
 
-`homeserver.immichUpdate.enable = true`로 활성화되는 자동화 시스템:
-- 매일 03:00 GitHub Releases API로 최신 버전 체크 → 새 버전 시 Pushover 알림
-- 새 버전은 DB 백업과 릴리스 노트를 확인한 뒤 `modules/nixos/programs/docker/immich.nix`의 서버·ML 고정 태그를 함께 수정하고 `nrs`로 적용
-- `sudo immich-update`는 현재 설정된 고정 태그를 다시 pull하고 DB 백업·재시작·헬스체크를 수행하며, 새 버전 태그를 선택하지 않음
-
 `nrs` 자체가 새 이미지로 앱을 재시작할 수 있으므로, 태그 적용 전 [DB 백업/복원](#db-백업복원) 절의 백업·복구 조건을 먼저 확인한다. 적용 뒤에 실행한 `immich-update`의 백업은 적용 전 복구점을 대신하지 않는다.
-
-## 파일 구조
-
-| 파일 | 역할 |
-|------|------|
-| `modules/nixos/programs/immich-update/default.nix` | NixOS 모듈 (systemd 서비스/타이머) |
-| `modules/nixos/programs/immich-update/files/version-check.sh` | Immich 전용 버전 체크 (Immich API 사용) |
-| `modules/nixos/programs/immich-update/files/update-script.sh` | 수동 업데이트 |
-| `modules/nixos/lib/service-lib.sh` | 공통 함수 (send_notification, fetch_github_release 등) |
-| `modules/nixos/lib/service-lib.nix` | service-lib.sh Nix wrapper |
-| `modules/nixos/lib/mk-update-module.nix` | 업데이트 모듈 생성 헬퍼 (copyparty, uptime-kuma, karakeep용) |
-
-> Immich는 API로 현재 버전을 확인하는 고유 로직이 있어 `mk-update-module.nix`를 사용하지 않고 독자 구현.
-> Copyparty, Uptime Kuma, Karakeep는 `mk-update-module.nix` + `generic-version-check.sh` 사용.
-> 통합 시스템 상세: [service-update-system.md](service-update-system.md)
-
-## API 접근 URL
-
-버전 체크 및 업데이트 스크립트는 `http://127.0.0.1:2283`으로 Immich API에 접근합니다.
-Immich 서버가 `127.0.0.1`에만 바인딩되어 있으므로, Tailscale IP로는 직접 접근할 수 없습니다.
-외부(macOS 등)에서 접근할 때는 Caddy 리버스 프록시(`https://immich.greenhead.dev`)를 사용합니다.
-
-## 버전 체크 스크립트 동작
-
-### API 호출
-
-1. 현재 버전: Immich API `/api/server/version`의 `major`·`minor`·`patch`를 `major.minor.patch` 문자열로 합친다
-2. 최신 버전: GitHub `repos/immich-app/immich/releases/latest`의 `tag_name`에서 앞의 `v`를 떼어 같은 형식으로 맞춘다
-
-### 상태 관리
-
-- `/var/lib/immich-update/last-notified-version`: 마지막 알림 버전 기록
-- `/var/lib/immich-update/last-success`: 마지막 성공 시각 (Unix timestamp) — 워치독용
-- 초기 실행 시: 현재 버전을 기록하고 종료 (불필요한 알림 방지)
-- 이미 알린 버전은 재알림하지 않음
-- 3일 이상 성공 없으면 Pushover 경고 알림 (장기 실패 워치독)
-
-### 에러 처리
-
-- GitHub API rate limit (429) / 타임아웃 → `exit 0` (다음 실행에 재시도)
-- Immich API 연결 실패 → `exit 0`
-- Pushover 전송 실패 → 무시 (알림은 best-effort)
-
-## 업데이트 스크립트 플로우
-
-```
-[동시 실행 방지] flock으로 lockfile 확보
-    ↓
-[상태 확인] postgres 컨테이너 running 여부
-    ↓
-[DB 백업] pg_dump | gzip → /var/lib/immich-update/backups/
-    ↓
-[무결성 검증] gzip -t + 최소 크기(1KB) 확인
-    ↓
-[이미지 Pull] immich-server + immich-ml (설정된 pinned tag)
-    ↓
-[재시작] stop server → stop ml → start ml → start server
-    ↓
-[헬스체크] /api/server/version (60회, 10초 간격 = 최대 10분)
-    ↓
-[ML 상태 확인] immich-ml 컨테이너 running 여부 (경고 알림)
-    ↓
-[알림] 성공/실패 Pushover 전송
-    ↓
-[정리] 7일 이상 된 백업 삭제
-```
-
-### --dry-run 모드
-
-`sudo immich-update --dry-run`으로 실제 변경 없이 상태 확인:
-- 현재 버전 출력
-- postgres 컨테이너 상태 확인
-- 수행할 작업 목록 출력
 
 ## DB 백업/복원
 
-Immich DB 백업은 두 계층으로 나뉜다. disko 재설치는 NVMe(`/dev/nvme0n1`)만 포맷하고 HDD(`/dev/sda`)는 보존하므로(`hosts/greenhead-minipc/disko.nix`), 재해복구 시점에 살아남는 것은 HDD에 쌓인 일일 백업뿐이다.
-
-| 계층 | 포맷 | 위치 | 보관 | 재설치 시 | 복원 명령 |
-|------|------|------|------|-----------|-----------|
-| 일일 백업 | `pg_dump -Fc` 커스텀 포맷 `.dump` | `/mnt/data/backups/immich/` (HDD) | 기본 30일 (`homeserver.immichBackup.retentionDays`) | 생존 | `pg_restore --exit-on-error` |
-| 업데이트 직전 백업 | `pg_dump \| gzip` 평문 SQL `.sql.gz` | `/var/lib/immich-update/backups/` (SSD) | 7일 | 소멸 | `psql -v ON_ERROR_STOP=1 --single-transaction` |
-
-> `.dump`는 gzip도 평문 SQL도 아니라서 `psql`로 복원할 수 없다. 아래 절차는 파일 확장자로 형식을 골라 복원 명령을 정한다.
-
-### 백업 위치
-
-```
-/var/lib/immich-update/backups/        # SSD - 업데이트 직전 (.sql.gz, 7일, 재설치 시 소멸)
-├── backup-20260206-030000.sql.gz
-├── backup-20260207-030000.sql.gz
-└── ...
-
-/mnt/data/backups/immich/              # HDD - 일일 (.dump, 재설치 후에도 생존)
-├── immich-db-2026-02-06_030000.dump
-├── immich-db-2026-02-07_030000.dump
-└── ...
-```
-
-두 디렉터리 모두 root 전용(`0700`)이라 목록도 `sudo ls -l /mnt/data/backups/immich/ /var/lib/immich-update/backups/`로 본다.
-
 ### 복구 절차
-
-기존 `immich` DB는 그대로 두고 새 DB `immich_restore`에 복원해 검증한 뒤, 이름을 맞바꿔 전환한다. 전환 전 DB는 `immich_before_restore_<시각>`으로 남으므로 복귀는 이름을 되돌리면 된다. 앱은 복원과 검증 동안 기존 DB로 계속 동작하고, 전환할 때만 잠시 멈춘다.
 
 지키는 조건:
 
-- 백업 권한을 넓히지 않는다. 두 백업 디렉터리는 root 전용이다. 백업 파일을 여는 명령 전체를 `sudo bash -c`로 root 셸에서 실행한다. 일반 사용자 셸의 입력 리다이렉션(`sudo … < 백업`)이나 파이프 앞단(`gunzip -c 백업 | sudo …`)은 파일을 일반 사용자 권한으로 열어 `Permission denied`로 실패한다.
-- 파이프 실패를 전체 실패로 만든다. 파이프 앞단의 실패는 `pipefail`이 없으면 빈 입력을 받은 뒷단의 성공(종료 코드 0)에 가려지므로, root 셸도 `bash -o pipefail`로 띄운다.
-- SQL 오류에서 멈춘다. `.dump`는 `pg_restore --exit-on-error`, `.sql.gz`는 `psql -v ON_ERROR_STOP=1 --single-transaction`으로 복원한다.
-- 복원이나 검증이 실패하면 `immich_restore`를 지우고 멈춘다. 이때 `immich` DB와 앱은 복원 전 그대로다.
-- 전환은 `immich_restore_db`가 복원과 검증을 모두 마쳐 검증 완료 표식(`COMMENT ON DATABASE immich_restore IS 'verified:<백업 파일 이름>'`)을 남긴 DB만 받는다. 표식은 전환 트랜잭션에서 지워지므로, 도중에 끊긴 복원(SSH 끊김·Ctrl-C)이나 복귀 뒤 남은 `immich_restore`는 앱을 건드리지 않고 거부된다.
-- 앱은 검증과 이름 맞바꿈이 모두 성공한 뒤에만 다시 시작한다.
 - 앱 버전을 백업 시점에 맞춘다. 업데이트 직전 백업은 새 이미지를 받기 전에 만든 것이다. 백업 시점 버전(2절의 `version_history` 조회)과 현재 이미지 태그(`modules/nixos/programs/docker/immich.nix`의 `immich-server`·`immich-ml`)가 다르면, 앱을 멈춘 채 전환한 뒤 태그를 되돌린다: `immich_restore_db` → 버전 확인 → `immich_switch_to_restore --no-start` → 태그를 백업 시점 버전으로 바꾸고 `nrs` → 확인. 새 앱이 옛 스키마에 마이그레이션을 다시 실행하지 않게 하려는 것이다.
   - 태그를 먼저 되돌려 `nrs`하지 않는다. `immich-server`는 `autoStart`라서 옛 서버가 아직 새 버전인 `immich` DB에 붙어 뜨고, 복원하는 내내 그 상태가 이어진다.
   - `nrs`가 멈춰 둔 유닛을 시작하는지는 확인하지 않았다. `nrs` 뒤 앱이 떠 있지 않으면 `sudo systemctl start podman-immich-ml.service podman-immich-server.service`로 시작한다.
@@ -532,17 +421,7 @@ SQL
 
 #### 검증 범위와 미확인 조건
 
-`tests/suites/immich-db-restore.sh`가 "1. 준비" 블록을 그대로 source해 합성 PostgreSQL 16(prePushRuntime의 `postgresql_16`)에서 실행한다. `sudo`·`podman`·`systemctl`만 대역으로 바꾼다. 확인하는 것:
-
-- 두 형식 모두 원본을 바꾼 뒤 복원·전환하면 행·스키마·제약·인덱스·소유자가 백업 시점과 같다. 전환 전 DB는 그대로 남고 복귀로 되찾는다.
-- 일반 사용자가 열 수 없는 백업을 root 셸로 읽고, 백업 파일의 권한·소유자·내용은 바뀌지 않는다. 옛 형태(파이프 앞단 `gunzip`, 입력 리다이렉션)는 `Permission denied`로 실패하고, 파이프 형태는 `pipefail`이 없으면 종료 코드 0으로 실패를 가린다.
-- 손상된 gzip, 중간 SQL 오류, `pg_restore` 실패, 검증 실패(행·확장·테이블)는 모두 종료 코드 1로 끝나고, 전환과 앱 재시작 없이 기존 DB를 그대로 둔다.
-- post-data가 빠진 `immich_restore`는 표식이 없으면 표식 확인에서, 표식이 있으면 검증에서 전환을 거부한다. FK만 빠진 백업도 검증에서 멈춘다. 복귀 뒤 남은 `immich_restore`도 다시 전환하지 않는다.
-- 복원 도중 운영자 셸이 죽어 검증을 통과할 만한 부분 복원(마지막 FK만 빠짐)이 남아도, 표식이 없어 전환하지 않는다. 표식 확인 뒤 표식이 사라지면 이름 변경 트랜잭션이 거부한다.
-- 백업 시점 버전이 1.133.0 미만이거나 `version_history`가 없거나 버전을 읽을 수 없으면, 두 전환 방식 모두 앱을 건드리지 않고 거부한다. 버전은 성분별 정수로 비교한다(1.133.0은 받고 1.99.0은 거부한다). `--no-start` 전환과 복귀는 이름만 바꾸고 앱을 시작하지 않는다.
-- 전환·복귀 함수의 인자 형태가 틀리면(뒤에 붙은 `--no-start`, 남는 인자, 빠진 이전 DB 이름) 앱·DB를 건드리지 않고 종료 코드 2로 끝난다.
-- 연결이 남아 있으면 이름을 바꾸지 않는다. 확인 뒤 생긴 연결로 두 번째 이름 변경이 실패해도 첫 번째 변경과 표식 삭제까지 되돌려진다.
-- 복원 DB는 `template0`에서 만들어 `template1`의 객체가 섞이지 않는다.
+`tests/suites/immich-db-restore.sh`가 "1. 준비" 블록을 그대로 source해 합성 PostgreSQL 16(prePushRuntime의 `postgresql_16`)에서 실행한다. `sudo`·`podman`·`systemctl`만 대역으로 바꾼다.
 
 합성 환경에서 확인하지 못한 조건:
 
@@ -602,43 +481,6 @@ journalctl -u immich-version-check --no-pager
 # 시크릿 파일 존재 확인
 ls -la /run/agenix/immich-api-key /run/agenix/pushover-immich
 ```
-
-### 초기 실행 후 알림 없음
-
-원인: 정상 동작. 첫 실행 시 현재 버전을 기록만 하고 알림을 보내지 않음.
-
-확인:
-```bash
-cat /var/lib/immich-update/last-notified-version
-```
-
-### 워치독 경고 수신
-
-증상: "버전 체크가 N일간 성공하지 못했습니다" Pushover 알림
-
-원인:
-- Immich 서비스가 장기간 다운
-- GitHub API가 지속적으로 실패
-- 네트워크 문제
-
-확인:
-```bash
-# 마지막 성공 시각 확인
-sudo cat /var/lib/immich-update/last-success
-# → Unix timestamp (예: 1770373041)
-
-# 수동 실행하여 원인 확인
-sudo systemctl start immich-version-check
-journalctl -u immich-version-check --no-pager
-```
-
-### 동시 실행 차단
-
-증상: "Another immich-update is already running"
-
-원인: `sudo immich-update`가 이미 다른 터미널에서 실행 중
-
-해결: 기존 프로세스 완료 대기 또는 `ps aux | grep immich-update`로 확인
 
 ### 타이머 미동작
 

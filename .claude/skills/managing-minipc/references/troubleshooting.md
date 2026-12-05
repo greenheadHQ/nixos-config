@@ -171,8 +171,6 @@ i18n.defaultLocale = "en_US.UTF-8";
 
 ## nixos-rebuild 실패로 인한 시스템 부팅 불가
 
-날짜: 2026-01-21
-
 증상: `nixos-rebuild switch` 실행 후 서비스가 사라짐
 
 ```bash

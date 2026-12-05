@@ -13,42 +13,9 @@ description: |
 Claude 모바일 앱/claude.ai에서 이 flake가 관리하는 머신의 Claude Code 세션을
 원격 조종하는 `claude remote-control` 서버 운영 가이드.
 
-## 개요
-
-`claude-rc`는 headless multi-instance 래퍼다. 인스턴스는 디렉토리 단위이며,
-각 디렉토리에서 서버 1개가 해당 claude.ai 환경 1개를 담당한다.
-
-```text
-사용자/ensure
-  └─ claude-rc / claude-rc-maint
-      ├─ STATE_DIR/instances.json 동적 등록
-      ├─ STATE_DIR/<slug>/lock 중복 기동 방지
-      └─ cd /path/to/project && claude remote-control --spawn <mode> ...
-```
-
-- `STATE_DIR` 기본값: `~/.local/state/claude-rc`
-- slug: `basename(절대경로)-sha256(절대경로)앞8자`
-- 서버 프로세스가 `<slug>/lock`을 `flock`으로 직접 보유한다. lock 생사가 서버 생사다.
-- 래퍼를 우회한 순정 CLI 기동은 lock을 보유하지 않으므로, 래퍼는 실행 중
-  `claude remote-control` 프로세스의 cwd까지 검사한다.
-
 ## 사용자 래퍼
 
-| 명령 | 동작 |
-|------|------|
-| `claude-rc` / `claude-rc start` | 현재 git top-level 디렉토리 인스턴스 시작 및 `instances.json` 등록 |
-| `claude-rc stop [path]` | 현재 또는 지정 절대경로 인스턴스 서버 종료 및 등록 해제. worktree 세션 존재 시 `--force` 필요. `source=declared`는 다음 ensure까지만 임시 중지 |
-| `claude-rc ls` | 등록 인스턴스, 실행 여부, PID, 버전, spawn, source, 로그 경로 출력 |
-| `claude-rc cleanup` | git worktree 등록이 끊긴 `.claude/worktrees/*` 잔해만 삭제. 등록된 worktree는 죽은 세션의 것이라도 비대상 — `CLAUDE.md`의 "Git worktree" 보존 검사를 마친 뒤 일반 `git worktree remove` 사용. 잠금은 자동 해제하지 않음 |
-
-옵션:
-
-| 옵션 | 기본 | 설명 |
-|------|------|------|
-| `--spawn worktree\|same-dir` | `worktree` | 원격 세션 스폰 방식 |
-| `--capacity N` | 미전달 | 동시 세션 수. 미전달 시 upstream 기본값 사용 |
-| `--permission-mode MODE` | `bypassPermissions` | `acceptEdits`, `bypassPermissions`, `default`, `dontAsk`, `plan` |
-| `--force` | false | `stop`에서 worktree 세션 tombstone 가드 우회 |
+명령·옵션은 `claude-rc --help`로 확인한다 (구현 `modules/nixos/scripts/claude-rc.sh`, `claude-rc-lib.sh`).
 
 이미 실행 중인 인스턴스에 다른 옵션으로 `start`하면 옵션은 반영되지 않는다.
 `source=manual`은 `claude-rc stop` 후 다시 시작한다. `source=declared`는 CLI 변경이나
@@ -60,7 +27,7 @@ Claude 모바일 앱/claude.ai에서 이 flake가 관리하는 머신의 Claude 
 
 | 작업 | 참조 |
 |------|------|
-| 설정·ensure·프로세스 식별·세션 수명주기 조사 | [lifecycle.md](references/lifecycle.md) |
+| claude.ai 환경·세션 수명주기 조사 | [lifecycle.md](references/lifecycle.md) |
 | 재시작·같은 cwd의 unmanaged 서버 정리 | [recovery.md](references/recovery.md) |
 | action 코드·tombstone 복구·상태 게시 실패·장애 증상 해석 | [troubleshooting.md](references/troubleshooting.md) |
 

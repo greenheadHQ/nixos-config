@@ -33,8 +33,6 @@ podman stats --no-stream karakeep karakeep-chrome karakeep-meilisearch
 ```
 
 Meilisearch 메모리 기준: 안정 시 ~365MB 사용.
-512MB 제한에서 OOM 크래시 루프 발생 (98% 점유로 반복 kill).
-최소 1GB 확보 필요 -- Meilisearch가 죽으면 Karakeep 앱도 의존성 실패로 502 발생.
 
 ## 5. AI 태깅/요약 미동작
 

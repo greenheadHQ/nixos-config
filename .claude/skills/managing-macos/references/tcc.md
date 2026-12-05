@@ -19,14 +19,6 @@ Issue #1093의 선택 정책은 Claude의 persistent `additionalDirectories`를 
 제한하고 보호 폴더는 세션별 `/add-dir` 또는 시작 시 `--add-dir`로 opt-in하는 C와, Ghostty
 direct에 FDA를 사용하는 D다. D는 launchd Claude/Codex App remote 권한을 대신하지 않는다.
 
-초기 A targeted grant는 repo/보호 폴더 및 같은 ChatGPT app session의 반복 `nrs`에서
-통과했지만, ChatGPT를 재실행한 뒤 같은 bundle/team identity에서
-`SystemPolicyAppData` prompt가 다시 발생했다. 따라서 Mac 앞에 없는 remote DX의 지속 정책으로
-채택하지 않는다. B는 launcher별 identity에 따로 적용할 수 있는 후보지만, ChatGPT bundle과
-달리 launchd Claude 쪽에는 update 때 drift하는 versioned Nix bash 외 지속 가능한 responsible
-identity가 없어 두-launcher matrix를 완성할 수 없었다. 권한이 넓다는 이유로 B를 자동 기각한
-것은 아니다.
-
 Claude의 `additionalDirectories`, `/add-dir`, `--add-dir`는 Claude 내부에서 선언하는 작업
 루트/context surface이지 TCC grant나 OS sandbox가 아니다. 특히 declared bridge의
 `bypassPermissions`는 Read/Edit/Bash를 포함한 Claude permission layer를 건너뛰므로,
@@ -39,8 +31,7 @@ managed PPPC는 지원되는 선언적 대안으로 평가했으나, 새 MDM tru
 
 ## C: Workspace-only와 보호 폴더 opt-in
 
-`permissions.additionalDirectories`에는 `~/Workspace`만 영구 유지한다. 보호 폴더가 필요한
-경우 다음 중 하나로 해당 세션에만 추가한다.
+보호 폴더가 필요한 경우 다음 중 하나로 해당 세션에만 추가한다.
 
 - 실행 중인 Claude/Remote Control 세션: `/add-dir ~/Desktop`처럼 `/add-dir`를 사용한다.
 - 새 direct CLI session: `claude --add-dir ~/Desktop`처럼 시작한다.
@@ -87,23 +78,9 @@ approval을 다시 비교하고, 하나라도 달라지면 restart 전에 실패
 
 caller timeout은 표시된 privacy popup을 dismiss하거나 allow/deny 결정을 증명하지 않는다.
 
-최종 no-grant matrix는 C의 성공/한계를 다음처럼 확인했다. exact 시각, process identity와
-원시 TCC log는 로컬 검증 중에만 보관하고 repo에는 aggregate 결과만 기록한다.
-
-| Launcher | repo read | Desktop fixture | prompt | 해석 |
-|---|---|---|---:|---|
-| Claude Remote Control actual child | deadline 안 exit 0 | immediate exit 2 | 0 | 실제 bridge→CLI→Bash lineage에서 protected-folder access가 즉시 deny |
-| Codex App actual child | deadline 안 exit 0 | immediate exit 2 | 0 | app restart 뒤 새 bundled child에서도 remembered deny 유지 |
-| Ghostty direct child | deadline 안 exit 0 | deadline 안 exit 0 | 0 | D의 FDA 적용; remote 증거 아님 |
-
-따라서 C의 성공은 일반 Workspace 작업 지속과 GNU timeout으로 감싼 명시적 Bash file-read
+C의 성공은 일반 Workspace 작업 지속과 GNU timeout으로 감싼 명시적 Bash file-read
 subprocess의 bounded 종료이지 `/add-dir`/auto-load, native Read/tool, protected fixture 접근 성공이나 prompt
-제거가 아니다. 최종 remembered-deny cell에서 Claude는 즉시 exit 2였고 exact probe window에 새
-auth request가 없었다. Codex도 즉시 exit 2였으며 같은 구간에
-`kTCCServiceSystemPolicyDesktopFolder`/`kTCCServiceSystemPolicyAllFiles`가 관측됐지만 새
-`AUTHREQ_PROMPTING`은 없었다. 이 결과를 fresh install, reset 또는 app update 뒤의 first-use prompt
-제거로 일반화하지 않으며, 매 probe의 exit와 같은 구간 tccd event 및 최종 System Settings state를
-함께 확인한다.
+제거가 아니다.
 
 ## Identity 확인
 

@@ -31,21 +31,10 @@ DB migration 불일치 (nixpkgs 버전 다운그레이드 시)
 - 새 버전의 atuin이 DB에 migration을 적용한 후, 구버전으로 돌아가면 발생
 - 에러: `migration XXXXXXXX was previously applied but is missing in the resolved migrations`
 - 원인: atuin DB migration은 forward-only — 한번 적용되면 해당 버전 이상을 유지해야 함
-- 해결: nixpkgs를 해당 migration을 포함하는 버전 이상으로 업데이트 (`nix flake update nixpkgs`)
-- 사례: v18.13.0의 `20260224000100` ("history author intent") migration이 Mac DB에만 적용된 상태에서 nixpkgs lock이 v18.12.1을 가리켜 발생 (PR #333)
+- 해결: nixpkgs를 해당 migration을 포함하는 버전 이상으로 업데이트 (`nfu`에서 nixpkgs 선택 — raw `nix flake update`는 FOD hash fix 단계가 없다)
 - 예방: `nix run nixpkgs#atuin` 등으로 nixpkgs lock보다 새 버전을 임시 실행하지 않기
 
 ## 빠른 참조
-
-### 히스토리 정리
-
-```bash
-# 한글 포함 항목 미리보기
-atuin-clean-kr --dry-run
-
-# 한글 포함 항목 일괄 삭제 (백업 후 삭제)
-atuin-clean-kr
-```
 
 ### 상태 확인
 

@@ -111,13 +111,6 @@ esac
 | 업로드 캐시 | `/var/lib/docker-data/immich/upload-cache/UUID/xx/xx/file.ext` |
 | 라이브러리 | `/mnt/data/immich/photos/library/UUID/YYYY/MM/file.ext` |
 
-## 경로 변환 (Immich API → 호스트)
-
-| Immich API 경로 | 호스트 경로 |
-|-----------------|-------------|
-| `/usr/src/app/upload/upload/` | `/var/lib/docker-data/immich/upload-cache/` |
-| `/usr/src/app/upload/` | `/mnt/data/immich/photos/` |
-
 ## 지원 파일 형식
 
 이미지 표시 도구는 이미지를 시각적으로 표시한다 (런타임 매핑은 위 "용어 binding" 표 참조):
@@ -137,7 +130,6 @@ esac
 
 ## 참조
 
-- Immich 경로 변환 규칙은 본 문서의 경로 패턴/변환 표를 기준으로 유지한다.
 - 로컬 원본 기준: `modules/nixos/programs/docker/immich.nix`의
   `virtualisation.oci-containers.containers.immich-server.volumes`
   (`.../immich/photos:/usr/src/app/upload`,
