@@ -51,20 +51,12 @@ PR에 달린 모든 리뷰 코멘트를 수집하고, 각 피드백을 다각도
 ### Step 1: PR 코멘트 수집 (GraphQL-first)
 
 현재 브랜치의 PR을 찾고, review thread와 PR 일반 코멘트를 모두 수집한다.
-수집 전에 `codex-review-status <PR> -R OWNER/REPO --json`으로 Codex 리뷰 봇 상태를 확인하고, `pending`이면 기다린 뒤 수집해 봇 지적을 빠뜨리지 않는다. 결과의 `unhandled_threads`는 `isResolved`와 관계없이 처리 대상에 더한다. 대기와 상태별 처리는 [codex-review.md](references/codex-review.md)를 따른다.
+수집 전에 `codex-review-status <PR> -R OWNER/REPO --json`으로 Codex 리뷰 봇 상태를 확인하고, `pending`이면 기다린 뒤 수집해 봇 지적을 빠뜨리지 않는다. 대기와 상태별 처리는 [codex-review.md](references/codex-review.md)를 따른다.
 
 ```bash
 # 현재 브랜치의 PR 번호 확인
 gh pr view --json number -q .number
 ```
-
-- Review thread는 GraphQL `reviewThreads` 쿼리로 한 번에 수집한다.
-  각 thread의 `id` / `isResolved` / `isOutdated` / `path` / `line` / 내부 comments를 받는다.
-- PR 일반 코멘트(대화 탭)는 REST `/issues/{pr}/comments`로 보조 수집한다.
-- Review 요약(`/pulls/{pr}/reviews`)은 `state`와 `body`를 함께 수집한다. 상태별 분기와 APPROVED 전용 approval-only exact-match 규칙은 [comment-collection.md](references/comment-collection.md)를 따른다. 길이로 실제 피드백을 버리지 않으며 mixed 승인 body는 유지한다. 같은 지적은 thread/일반 코멘트 경로를 우선하고 summary-only에만 follow-up을 남긴다.
-- `isResolved == false`인 thread를 actionable로 간주한다. `isOutdated == true`는 수집하되 Step 2에서 `STALE_REVIEW` 후보로 분류한다. Codex 봇 스레드는 resolve됐어도 `unhandled_threads`에 있으면 빠진 항목(`missing`)만 처리한다.
-- `thread.id`는 Step 6 review thread mutation 입력에 반드시 필요하므로 보관한다.
-  `comment.id`는 개별 코멘트 단위로 REST reply 엔드포인트를 쓰는 선택 경로에서만 쓴다.
 
 상세 쿼리 템플릿, pagination, 수집 매트릭스는 [references/comment-collection.md](references/comment-collection.md)가 정본이다.
 
@@ -122,27 +114,14 @@ Codex 봇이 작성한 일반 코멘트와 리뷰 객체 본문은 문구와 관
 - 커밋 메시지에 어떤 피드백을 반영했는지 명시한다.
 - conventional commit 형식을 따른다 (예: `fix(module): address PR feedback`).
 - 반영할 피드백이 여러 영역에 걸쳐 있으면 논리적으로 분리하여 복수 커밋으로 나눈다.
-- push하면 Codex 봇이 새 head를 자동으로 리뷰하므로 재리뷰를 요청하지 않는다. 새 리뷰를 기다리지 않고 Step 6으로 넘어간다. 새 head에 리뷰 흔적이 없을 때의 예외는 [재리뷰 요청](references/codex-review.md#재리뷰-요청)을 따른다.
+- 새 리뷰를 기다리지 않고 Step 6으로 넘어간다. 재리뷰 요청 여부는 [재리뷰 요청](references/codex-review.md#재리뷰-요청)을 따른다.
 
 ### Step 6: 답글 + resolve
 
 모든 피드백(반영 여부 무관)에 대해 사유를 담은 답글/follow-up을 남기고 review thread는 resolve한다.
 Codex 봇 스레드는 답글 전에 판정에 맞는 👍/👎 반응을 먼저 단다([반응 기준](references/codex-review.md#반응)). 답글·코멘트에는 봇 멘션을 쓰지 않는다.
-분기 요약만 여기 둔다. 구체 mutation, multiline body 전송 규칙, `mktemp` 처리,
+thread preflight 가드와 재조회 분기, 대상별 mutation, multiline body 전송 규칙, `mktemp` 처리,
 반례는 [references/reply-and-resolve.md](references/reply-and-resolve.md)가 정본이다.
-
-각 thread 처리 전에 다음 가드를 적용한다.
-- thread.id가 null/empty → Step 6/7을 건너뛰고 사용자 보고 대상으로 분리.
-- preflight requery: reply 직전 `thread.id`로 최신 `isResolved`와 최신 comments를 다시 조회하고, 결과에 따라 reply / resolve를 독립적으로 분기한다.
-  - `isResolved=true` → 전체 no-op (이미 완료). 단 Codex 봇 스레드는 `missing`에 남은 반응·답글만 수행하고 resolve는 풀지 않는다.
-  - `isResolved=false` + 이번 run이 남긴 답글 존재 → reply는 skip, resolve는 반드시 수행 (이전 run이 reply 성공 + resolve 실패로 중단된 케이스 복구).
-  - `isResolved=false` + 답글 없음 → reply + resolve 순차 수행.
-
-| 대상 | 액션 |
-|------|------|
-| Review thread | `addPullRequestReviewThreadReply` → `resolveReviewThread` |
-| PR 일반 코멘트 | `addComment` 또는 REST `/issues/{pr}/comments`로 PR에 top-level follow-up 코멘트 추가. resolve 없음. 원 코멘트 URL/`@<author>` 멘션으로 연결 |
-| Actionable review summary (inline thread 없음, body != empty; `CHANGES_REQUESTED`/`COMMENTED`는 길이 무관, `APPROVED`는 승인 구절 목록과 exact-match 아닌 경우) | `addComment` 또는 REST `/issues/{pr}/comments`로 PR에 top-level follow-up 코멘트 추가. 원 review URL(`pull/<n>#pullrequestreview-<id>`)과 `@<reviewer>` 멘션으로 연결. resolve 없음. `"Breaks CI."` 같은 짧은 reject 사유, `"LGTM, but ..."` mixed 승인 body, `APPROVED` + `"fix the typo"` 같은 짧은 실제 피드백 모두 대상 |
 
 처리 결과별 답글 내용:
 
@@ -170,8 +149,6 @@ Codex 봇 스레드는 마지막에 `codex-review-status --json`의 `unhandled_t
 
 ## 주의사항
 
-- 모든 피드백에 답글 필수: 반영하든 기각하든 사유를 명시한 답글을 남긴다. 무응답 금지.
-- resolve 완료는 mutation 응답의 `thread.isResolved=true`로 확인한다. false 또는 필드 누락일 때만 Step 7 재조회·필요한 1회 retry를 적용한다.
 - AI 리뷰어 맹신 금지: CodeRabbit·Codex 봇 등 AI 리뷰어 피드백도 동일한 검증 기준을 적용한다.
   stale diff 기반 지적을 `HALLUCINATION`으로 오분류하지 말고 `STALE_REVIEW`를 쓴다.
 - 봇 멘션 금지: GitHub에 게시하는 어떤 글에도 Codex 봇 멘션을 쓰지 않는다. 봇 계정 이름으로도 멘션하지 않는다. 백틱 안이어도 봇이 작업 요청으로 읽는다. 예외는 [재리뷰 요청](references/codex-review.md#재리뷰-요청) 한 줄 명령뿐이다.

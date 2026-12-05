@@ -2,20 +2,13 @@
 
 `claude -p --output-format json`의 init 이벤트를 활용하여 harness 구성요소를 자동 검증한다.
 
-- 버전 스탬프 정본: [`../SKILL.md`](../SKILL.md) "작성 기준" — reference에 스탬프를 박으면
-  bump 때 stale해지고 `warn-skill-version-stamps.sh`의 대상 밖이라 경보도 나지 않는다
-  (`.claude/skills/configuring-codex/references/runbook-codex-compat.md` 정책).
-- 아래 내용은 v2.1.206 기준으로 작성됐고, 이후 개별 재실측한 항목에는 `재확인: <날짜>, <버전>`
-  스탬프가 붙어 있다 (그 스탬프가 이 baseline보다 우선).
-- 재검증: `claude --version && claude --help && claude -p --help`
-- 확인 범위: 인증된 JSON 성공 probe에서 init key를 재확인 (2026-08-15, v2.1.233 — 이벤트 수는 런마다 가변이며 고정 계약이 아님, gotchas.md #6. 재검증: `echo "ok" | claude -p --model haiku --output-format json`). 이 probe가 커버하는 범위는 init key 존재와 이벤트 shape뿐이며, T1~T8 스크립트 전체의 동작은 재검증 미수행이다 (v2.1.202 기준 서술 유지)
+- 버전 스탬프 정본: [`../SKILL.md`](../SKILL.md) "작성 기준".
+- T1~T8 스크립트 전체의 동작은 재검증 미수행이다 (v2.1.202 기준 서술 유지).
 - 비용: 각 테스트의 "비용:" 표기는 v2.1.202 기준 추정치다. 실비는 모델·캐시에 따라 수 배
   변동하므로 (2.1.233 실측: haiku 사소 호출 ~$0.012, 스키마 호출 ~$0.060) 하드코딩 표 대신
   result 이벤트의 `total_cost_usd`(모델별 내역은 `modelUsage`)를 파싱해 측정한다.
 
-공통 성공 계약: Claude exit 0, `result/success` + `is_error=false` + `terminal_reason=completed`
-+ 빈 `permission_denials`, 기대 산출물 `test -s`, 기대 marker를 모두 확인한다. JSON stdout, stderr, 업무 산출물을 분리하고 parser 앞에 `2>&1`을 두지 않는다.
-반복 테스트는 직전 결과 대비 진척 delta가 없으면 circuit breaker로 중단한다.
+공통 성공 계약은 [SKILL.md "성공 계약"](../SKILL.md#성공-계약)과 "셸 transport 계약"을 따른다.
 
 ## 판정에 쓸 수 있는 init·result 필드 (2026-08-15, v2.1.233 실측 + 공식 headless 문서)
 
@@ -280,8 +273,8 @@ status만으로 실패 처리하지 않는다 ([공식 headless 출력](https://
 
 비용: ~$0.14 (2회 호출) | 위치: 로컬
 
-```bash
-#!/usr/bin/env bash
+```zsh
+#!/usr/bin/env zsh
 # T5: Permission Model Check
 PASS=true
 set -o pipefail
@@ -289,7 +282,7 @@ set -o pipefail
 # 5a: 권한 없이 도구 사용 → 도구 미실행 (exit 0이지만 도구 못 씀)
 echo "ls /tmp | head -1을 실행하고 결과만 출력해" | claude -p --output-format json \
   > /tmp/t5-no-perm.json 2> /tmp/t5-no-perm.stderr
-T5A_RC=${PIPESTATUS[1]}
+T5A_RC=$pipestatus[2]
 HAS_TOOL_USE=$(python3 -c "
 import sys, json
 data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())  # 후행 비-JSON 라인 내성
@@ -311,7 +304,7 @@ fi
 # 5b: 권한 우회 → 도구 실행 성공
 echo "echo T5_CHECK를 Bash로 실행하고 결과만 출력해" | claude -p --dangerously-skip-permissions --output-format json \
   > /tmp/t5-with-perm.json 2> /tmp/t5-with-perm.stderr
-T5B_RC=${PIPESTATUS[1]}
+T5B_RC=$pipestatus[2]
 HAS_RESULT=$(python3 -c "
 import sys, json
 data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())  # 후행 비-JSON 라인 내성
@@ -338,8 +331,8 @@ $PASS && echo "T5: PASS" || echo "T5: FAIL"
 
 비용: ~$0.07 | 위치: 크로스머신 (Mac -> MiniPC 또는 반대)
 
-```bash
-#!/usr/bin/env bash
+```zsh
+#!/usr/bin/env zsh
 # T6: SSH Cross-Machine Execution
 # 현재 머신에 따라 원격 대상 결정
 if [[ "$(uname)" == "Darwin" ]]; then
@@ -356,7 +349,7 @@ set -o pipefail
 # timeout 파라미터 명시가 필수다 (SKILL.md "호출 상한 (Bash tool 경유)" 참조).
 echo "hostname을 실행하고 결과만 출력해" | timeout "${SSH_TIMEOUT:-900}" ssh "$REMOTE" 'claude -p --dangerously-skip-permissions' \
   > /tmp/t6-remote.txt 2> /tmp/t6-remote.stderr
-SSH_RC=${PIPESTATUS[1]}
+SSH_RC=$pipestatus[2]
 RESULT=$(< /tmp/t6-remote.txt)
 
 if [ "$SSH_RC" -eq 0 ] && test -s /tmp/t6-remote.txt && grep -qi "$EXPECTED_HOST" /tmp/t6-remote.txt; then
@@ -393,8 +386,8 @@ exit "$rc"
 
 비용: ~$0.14 (2회 호출) | 위치: 로컬
 
-```bash
-#!/usr/bin/env bash
+```zsh
+#!/usr/bin/env zsh
 # T7: Session Chaining
 SECRET="T7_$(date +%s)"
 set -o pipefail
@@ -402,7 +395,7 @@ set -o pipefail
 # 1단계: 비밀 코드 설정 + session_id 추출
 echo "나의 비밀 코드는 ${SECRET}이야. 확인했으면 '확인'이라고만 답해." | claude -p --output-format json \
   > /tmp/t7-first.json 2> /tmp/t7-first.stderr
-T7_FIRST_RC=${PIPESTATUS[1]}
+T7_FIRST_RC=$pipestatus[2]
 # 성공 계약: exit 0 + session_id만으로 부족하다. result/success까지 검증해야
 # 실패한 첫 세션을 resume 대상으로 쓰는 오판을 막는다 (assert 실패 → non-zero → SESSION_ID 빈 값).
 SESSION_ID=$(python3 -c "
@@ -423,7 +416,7 @@ echo "  Session: $SESSION_ID"
 # 2단계: resume으로 이전 컨텍스트 조회
 echo "내 비밀 코드가 뭐였어? 코드만 답해." | claude -p --resume "$SESSION_ID" \
   > /tmp/t7-recall.txt 2> /tmp/t7-recall.stderr
-T7_RECALL_RC=${PIPESTATUS[1]}
+T7_RECALL_RC=$pipestatus[2]
 RECALL=$(< /tmp/t7-recall.txt)
 
 if [ "$T7_RECALL_RC" -eq 0 ] && test -s /tmp/t7-recall.txt && grep -q "$SECRET" /tmp/t7-recall.txt; then

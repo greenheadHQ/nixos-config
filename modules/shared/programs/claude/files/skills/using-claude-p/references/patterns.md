@@ -2,9 +2,7 @@
 
 각 패턴은 Claude Code 세션 안팎에서 동일하게 재현 가능한 순수 셸 명령으로 작성한다.
 
-JSON/JSONL 호출은 stdout, stderr, 업무 산출물을 분리한다. parser 앞 `2>&1`, 판정 pipeline의
-`head`/`tail`, 원 exit를 가리는 후속 `echo $?`를 금지한다. pipeline은 `set -o pipefail`과 zsh
-`pipestatus`로 Claude exit를 즉시 보존한다.
+stdout·stderr·산출물 분리와 exit 보존은 [SKILL.md "셸 transport 계약"](../SKILL.md#셸-transport-계약)을 따른다.
 
 ## 패턴 1: 기본 사용 — 인라인 프롬프트 / stdin pipe
 
@@ -30,63 +28,11 @@ cat /tmp/prompt.md | claude -p
 
 ## 패턴 2: 도구 실행 — 제한 여부 선택
 
-도구 제한이 필요 없을 때만 `--dangerously-skip-permissions`를 단독 사용한다.
-
-```bash
-echo "hostname 명령을 실행하고 결과만 보고해" | claude -p --dangerously-skip-permissions
-# → greenhead-MacBookPro.local
-```
-
-도구를 제한하려면 skip-permissions 없이 variadic flag 뒤 prompt를 stdin으로 전달한다.
-
-```bash
-echo "ls /tmp | head -2를 실행해" | claude -p --allowed-tools "Bash,Read"
-```
-
-주의:
-- `--dangerously-skip-permissions`와 `--allowed-tools` 병용은 allowlist를 구조적으로 무효화하므로 금지
-- `--max-turns 1`이면 도구 실행 불가 (최소 2턴 필요, [gotchas.md](gotchas.md) #2)
-- 도구 거부 시 exit code는 여전히 0 ([gotchas.md](gotchas.md) #3)
-- `--tools ""`로 빌트인 비활성화해도 MCP는 남아있음 ([gotchas.md](gotchas.md) #5)
+선택 기준은 [SKILL.md](../SKILL.md#의사결정-트리) 의사결정 트리, 상호작용은 [gotchas.md](gotchas.md) #1·#2·#3·#5가 정본이다.
 
 ## 패턴 3: init 이벤트로 harness 인벤토리 조회
 
-`--output-format json`의 init 이벤트에 전체 harness 정보가 포함된다. 스킬, 도구, MCP, 플러그인 전수 검사에 핵심.
-
-```zsh
-set -o pipefail
-echo "ok" | claude -p --output-format json > /tmp/claude-init.json 2> /tmp/claude-init.stderr
-claude_rc=$pipestatus[2]
-# 검증 실패가 후속 파싱을 막도록 && 게이트로 연결한다 (실패해도 다음 줄이 실행되는 단독 test 금지)
-[ "$claude_rc" -eq 0 ] && test -s /tmp/claude-init.json && python3 -c "
-import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())  # 후행 비-JSON 라인 내성
-items = data if isinstance(data, list) else [data]
-# subtype 가드 필수 — system 이벤트는 다중 매치다 (thinking_tokens 가변 삽입, stream-json은
-# hook 이벤트가 init보다 선행; gotchas.md #17)
-init = next(d for d in items if isinstance(d, dict)
-            and d.get('type')=='system' and d.get('subtype')=='init')
-print(f'Session: {init[\"session_id\"]}')
-print(f'Skills: {len(init.get(\"skills\", []))}')
-print(f'Tools: {len(init.get(\"tools\", []))}')
-print(f'MCP servers: {len(init.get(\"mcp_servers\", []))}')
-print(f'Plugins: {len(init.get(\"plugins\", []))}')" < /tmp/claude-init.json
-```
-
-스킬 이름만 추출:
-
-```bash
-python3 -c "
-import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())  # 후행 비-JSON 라인 내성
-items = data if isinstance(data, list) else [data]
-init = next(d for d in items if isinstance(d, dict)
-            and d.get('type')=='system' and d.get('subtype')=='init')
-for s in sorted(init.get('skills', [])):
-    print(f'  {s}')" < /tmp/claude-init.json
-```
-
-이 패턴이 harness 셀프테스트 T1의 기반이다. [harness-testing.md](harness-testing.md) T1 참조.
+정본: [harness-testing.md](harness-testing.md) T1 (추출 가드는 [gotchas.md](gotchas.md) #17).
 
 ## 패턴 4: 세션 체이닝 — `--resume`
 
@@ -201,7 +147,7 @@ wait
 - 중첩 depth 캡: 폴백 기본 3 (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` 오버라이드).
 - 위 폴백값은 원격 feature flag가 우선하고 캡 체크 자체가 조건부 게이트 아래 있다 — 고정
   상수로 믿지 말고 설치 번들 grep 또는 실측으로 재확인한다. `CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION`은
-  2.1.224에서 제거되어 설정해도 무효다 (gotchas.md "버전별 변천").
+  2.1.224에서 제거되어 설정해도 무효다.
 - `--max-budget-usd` 도달 시 새 spawn 거부 + 실행 중 background agent 중단 (2.1.217+).
 
 [B] 프로세스 fan-out 축 (Bash로 발사하는 `claude -p`/`nohup` 자식): 위 캡 어느 것에도
@@ -219,15 +165,7 @@ Task 위임만 막힐 뿐 프로세스 증식 자체는 못 막고, 부모의 `-
 
 ### 다수 병렬의 배리어·수집 계약 (미검증 — 세션 실측 8건 기반)
 
-Bash tool `run_in_background`의 완료 알림은 best-effort다 (세션 집계: 42건 중 약 21%가 알림
-없이 종료). 단일 실행은 알림으로 충분하지만 다수 병렬은:
-
-- 발사 스크립트가 종료 시 rc를 `$OUT.rc` 마커 파일로 남긴다 (배리어·감사의 정본).
-- 배리어는 Monitor until-loop + `test -f "$OUT.rc"` 전건 확인으로 만든다.
-- 알림 1건을 받을 때마다 결과 디렉토리 전체를 일괄 재집계해 미알림 유닛까지 회수한다.
-- 장시간 fan-out은 (task ID + 결과 경로 + 완료 시 행동)을 담은 fallback 재개 메모를 남긴다.
-- mktemp 경로는 추측·wildcard glob이 아니라 출력 첫 줄/sentinel 파일에서 파싱하고, 프로세스
-  수를 완료 신호로 쓰지 않는다.
+정본: [using-codex-exec known-issues.md](../../using-codex-exec/references/known-issues.md) §11 "Background 대안" 2b의 알림 best-effort·`.rc` 마커 배리어 항목.
 
 ## 패턴 8: JSON 결과 파싱
 
@@ -341,10 +279,7 @@ test -s "$SKILL_RUN_DIR/result.md"
 
 ### 주의사항
 
-- piped stdin 상한은 10MB (공식 계약). 발사 전 `wc -c` 게이트로 자르고 초과분은 파일 경로 참조로 전환한다 ([gotcha #40](gotchas.md) 참조)
-- `--dangerously-skip-permissions`는 `--allowed-tools` 제한을 무시함 ([gotcha #3](gotchas.md) 참조)
-- 커스텀 환경변수는 `VAR=val claude -p` 형태로 전달 ([gotcha #39](gotchas.md) 참조)
-- MCP 도구 사용 시 해당 MCP 서버가 세션에서 활성화되어야 함 ([gotcha #5](gotchas.md) 참조)
+관련 gotcha: [#40](gotchas.md)(stdin 10MB), [#3](gotchas.md)(skip이 allowlist 무시), [#39](gotchas.md)(env 명시 전달), [#5](gotchas.md)(MCP 서버 활성화 필요).
 
 ⚠️ 보안 주의: stdin으로 주입하는 파일 내용이 신뢰할 수 있는 출처인지 확인하라. `--dangerously-skip-permissions`와 결합 시 파일 내 prompt injection이 임의 명령 실행으로 이어질 수 있다. 신뢰할 수 없는 입력에는 `--dangerously-skip-permissions` 없이 `--allowed-tools`로 도구를 제한하라:
 
@@ -357,13 +292,13 @@ cat untrusted-skill.md | claude -p --allowed-tools "Read,Grep,Glob" --output-for
 
 ## 패턴 10: JSON Schema 구조화 출력
 
-```bash
+```zsh
 SCHEMA='{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
 set -o pipefail
 echo "현재 변경을 한 문장으로 요약해" | claude -p \
   --output-format json --json-schema "$SCHEMA" \
   > /tmp/structured.json 2> /tmp/structured.stderr
-claude_rc=${PIPESTATUS[1]}
+claude_rc=$pipestatus[2]
 [ "$claude_rc" -eq 0 ] && test -s /tmp/structured.json && python3 -c "
 import sys, json
 data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())  # 후행 비-JSON 라인 내성
@@ -435,37 +370,18 @@ v2.1.325 help는 `/skill-name` 명시 호출이 계속 resolve된다고 안내�
 
 ## 패턴 12: session ID 고정·fork
 
-```bash
+```zsh
 SESSION_ID=$(python3 -c 'import uuid; print(uuid.uuid4())')
 set -o pipefail
 echo "첫 단계" | claude -p --session-id "$SESSION_ID" \
   > /tmp/session-first.txt 2> /tmp/session-first.stderr
 # 첫 호출의 exit·산출물 검증을 통과해야만 fork를 실행한다 (text 출력이므로 result 이벤트 검증은 불가)
-[ "${PIPESTATUS[1]}" -eq 0 ] && test -s /tmp/session-first.txt && \
+[ "$pipestatus[2]" -eq 0 ] && test -s /tmp/session-first.txt && \
 echo "이전 context에서 새 session으로 분기해" | \
   claude -p --resume "$SESSION_ID" --fork-session \
   > /tmp/session-fork.txt 2> /tmp/session-fork.stderr
-[ "${PIPESTATUS[1]}" -eq 0 ] && test -s /tmp/session-fork.txt
+[ "$pipestatus[2]" -eq 0 ] && test -s /tmp/session-fork.txt
 ```
 
 `--session-id`의 UUID 요구와 `--fork-session` surface는 2.1.206 help에서 확인했다. 실제 context
 round-trip은 재검증 미수행 (v2.1.202 기준 서술 유지).
-
----
-
-## 빠른 참조 표
-
-| 상황 | 패턴 | 명령 요약 |
-|------|------|-----------|
-| 단순 질의 | 1 | `echo "prompt" \| claude -p` |
-| 도구 실행 | 2 | `echo "prompt" \| claude -p --dangerously-skip-permissions` |
-| harness 인벤토리 | 3 | `echo "ok" \| claude -p --output-format json` → init 파싱 |
-| 세션 이어가기 | 4 | `--resume SESSION_ID` |
-| 원격 실행 | 5 | `echo "prompt" \| ssh host 'claude -p ...'` |
-| 연쇄 호출 | 6 | `claude -p \| ... \| claude -p` |
-| 병렬 실행 | 7 | `claude -p ... &` + `--no-session-persistence` |
-| 결과 파싱 | 8 | `--output-format json` → python3 파싱 |
-| 미설치 스킬 stdin 주입 | 9 | `cat SKILL.md agent.md \| claude -p` |
-| 구조화 출력 | 10 | `--json-schema` + JSON event parser |
-| 최소화 실행 | 11 | API key/helper + `--bare` |
-| session 고정·분기 | 12 | `--session-id` / `--fork-session` |

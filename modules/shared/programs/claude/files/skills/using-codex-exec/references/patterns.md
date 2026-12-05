@@ -1,15 +1,7 @@
 # using-codex-exec 상황별 실행 패턴
 
-각 패턴은 Claude Code/headless programmatic 경로를 기본으로 하며 Layer 1
-`codex-exec-supervised`를 사용한다. Direct Codex fan-out은 native subagent가 기본이고, 사용자가
-literal raw 실행을 요청한 경우에만 `env ... codex exec`로 wrapper를 대체한다.
-
-> ⚠️ Bash tool은 zsh에서 실행됨. bash 전용 문법(간접 확장, case modification 등) 사용 금지 — 상세 규칙은 repo 루트 `CLAUDE.md` "Bash tool 환경" 섹션 참조.
-
-모든 예제는 stdout, stderr, `-o` 결과를 분리한다. JSON/JSONL parser 앞 `2>&1`, 판정 pipeline의
-`head`/`tail`, 원 exit를 가리는 후속 `echo $?`를 금지한다. pipeline은 `set -o pipefail`과 zsh
-`pipestatus` 배열을 호출 직후 저장해 양쪽 exit를 보존한다. 결과 파일은 매 호출 전에 초기화하고,
-rc가 모두 0일 때만 파일·내용을 검사한다 ([성공 계약](execution-contracts.md#성공-계약)).
+경로 선택은 [실행 경로 게이트](../SKILL.md#실행-경로-게이트), 채널 분리·rc 보존·판정은
+[셸 transport 계약](execution-contracts.md#셸-transport-계약)과 [성공 계약](execution-contracts.md#성공-계약)을 따른다.
 고정 `/tmp` 경로는 단일 실행 예제다. 동시 실행에는 실행별 디렉토리를 사용한다.
 파이프를 `if` 조건에 두는 이유는 `set -e`가 켜져 있어도 실패 rc를 먼저 회수하기 위해서다.
 
@@ -176,9 +168,7 @@ project_doc_fallback_filenames = ["TEAM_GUIDE.md", ".agents.md"]
 프로젝트 루트에서 현재 cwd까지 찾은 파일을 합치며, 더 깊은 디렉토리의 지시가 상위 지시보다
 뒤에 적용된다 ([공식 탐색 규칙](https://learn.chatgpt.com/docs/agent-configuration/agents-md#how-codex-discovers-guidance)).
 
-적용 범위 (재확인: 2026-08-15, 0.147.0 marker 실측): `codex exec`는 형식·내용 지시를 모두
-따르지만, `codex exec review`는 내용·스코프 지시만 반영하고 출력 형식 지시는 무시한다
-([커스텀 리뷰 지시](execution-guide.md#코드-리뷰--커스텀-지시-필요)의 표 참조). 깊이별 우선순위는 재검증 미수행.
+적용 범위(exec와 review의 형식 지시 반영 차이)는 [커스텀 리뷰 지시](execution-guide.md#코드-리뷰--커스텀-지시-필요)의 표가 정본이다. 깊이별 우선순위는 재검증 미수행.
 
 ## 패턴 4: 커스텀 리뷰 — exec 우회 (1회성 지시)
 
@@ -248,11 +238,7 @@ fi
 
 ### heredoc 따옴표 주의 + 코드 블록 분리
 
-이 패턴에서는 `<<PROMPT` (따옴표 없음)를 사용하여 `$(git diff ...)` 명령 치환이 실행되도록 한다.
-리터럴 텍스트만 전달할 때는 `<<'PROMPT'` (따옴표 포함)를 사용한다.
-패턴 1, 8은 명령 치환이 불필요하므로 `<<'PROMPT'`를 사용한다.
-
-코드 블록 분리: `run_in_background` 환경에서 heredoc과 codex exec를 같은 Bash 호출에 넣으면 stdin hang이 발생한다 ([known-issues.md §11](known-issues.md) 하위 항목 참조). 모든 패턴에서 heredoc(프롬프트 생성)과 codex exec(실행)를 별도 코드 블록으로 분리한다. 실행 블록에서는 supervised stdin pipe를 사용한다.
+heredoc 인용 규칙은 [known-issues.md](known-issues.md) §21 규칙 3, heredoc과 codex exec의 호출 분리는 §11 하위 항목 "heredoc + codex exec 체이닝 시 hang"이 정본이다.
 
 ### 단점
 
@@ -321,11 +307,7 @@ fi
 # 산출물로 이번 실패가 성공으로 뒤집히지 않는다 (execution-contracts.md 성공 계약 조건 1·2).
 ```
 
-주의: `--output-schema`는 exec/review/resume help에 모두 있지만, help에 있다고 동작하는 것은
-아니다 — `codex exec review`에서는 인자를 받고도 무시하는 silent no-op이다 (재확인:
-2026-08-15, 0.147.0: required 키를 지정해도 rc 0에 결과는 자연어 리뷰, 경고 0건 —
-execution-contracts.md gotcha 11). 이 패턴처럼 exec 경로에서만 스키마 강제를 신뢰하고, 리뷰에 구조화
-출력이 필요하면 패턴 4(exec 우회)를 쓴다. resume 경로는 재검증 미수행.
+주의: `codex exec review`의 `--output-schema`는 silent no-op이다 ([execution-contracts.md gotcha 11](execution-contracts.md#gotchas)) — 리뷰에 구조화 출력이 필요하면 패턴 4(exec 우회)를 쓴다. resume 경로는 재검증 미수행.
 
 ## 패턴 7: JSONL 이벤트 스트림
 
@@ -501,22 +483,3 @@ rc="${pipe_rcs[2]}"
 | 대상 | 범용 작업 | 코드 리뷰 특화 |
 | diff 스코핑 | 수동 (heredoc 등) | 자동 (--uncommitted/--base/--commit) |
 | `-o` 동작 | 정상 | 정상 (0.144.1 로컬 실측; upstream #12502 open이나 미재현, 2026-07-10) |
-
-## 빠른 참조 표
-
-모든 programmatic 호출에는 `env CODEX_PROGRAMMATIC=1`을 wrapper 프로세스에 적용한다. wrapper가
-Codex 자식으로 환경을 전달하며 CLI 자체는 이 값을 자동 주입하지 않는다.
-
-| 상황 | 패턴 | 명령 요약 |
-|------|------|-----------|
-| 일반 실행 | 1 | `cat prompt \| env CODEX_PROGRAMMATIC=1 codex-exec-supervised -s workspace-write -o result -` |
-| 리뷰 (기본) | 2 | `env CODEX_PROGRAMMATIC=1 codex-exec-supervised review --base main -o result` |
-| 리뷰 (stdin PROMPT) | 2b | `cat prompt \| env CODEX_PROGRAMMATIC=1 codex-exec-supervised review -o result -` |
-| 리뷰 + 커스텀 지시 (영구) | 3 | AGENTS.md 작성 후 `env CODEX_PROGRAMMATIC=1 codex-exec-supervised review --base` |
-| 리뷰 + 커스텀 지시 (1회) | 4 | `cat diff+지시 \| env CODEX_PROGRAMMATIC=1 codex-exec-supervised -s workspace-write -o result -` |
-| 내장 리뷰 사용 | 5 | 패턴 2로 검토하고 지적을 검증·수정; 새 변경이나 미해결 문제에 따라 추가 검토 |
-| 구조화 출력 | 6 | supervised `--output-schema schema.json -o result` |
-| JSONL 스트림 | 7 | supervised `--json` + stdout/stderr 분리 |
-| 환경 점검 | 8 | fan-out 전 supervised 최소 스모크 |
-| 임시 cwd 격리 | 9 | `--ignore-user-config --ignore-rules --ephemeral --skip-git-repo-check` + effort `-c` 명시 |
-| 진행 중 진단 | 10 | stderr 전진=생존, `-o` 부재≠실패, 사망 판정은 프로세스 생존 확인 결합 |

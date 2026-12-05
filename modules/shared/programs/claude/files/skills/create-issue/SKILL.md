@@ -35,8 +35,6 @@ description: |
 
 ## 게시와 후속 처리
 
-게시 전에 [publishing.md](references/publishing.md)를 읽는다. 정확한 대상 지정, 최종 본문의 민감정보 검사, private 본문 파일과 `--body-file`, URL 검증 및 실패 시 보존 규칙을 적용한다. 이슈 생성이나 원격 URL 확인이 실패하면 parent 연결과 handoff를 진행하지 않는다.
-
-`--parent` 경로는 게시 성공 후 [parent-linking.md](references/parent-linking.md)의 연결 절차를 수행하고 `SUBISSUE_STATUS`를 최종 응답에 포함한다. parent 미지정 시 이 토큰을 만들지 않는다. 이슈 URL과 첨부·연결의 실제 결과를 보고한다.
+게시 전에 [publishing.md](references/publishing.md)를 읽는다.
 
 이 스킬은 단일 이슈 등록용이다. handoff 등 후속 게시가 기존 요청에 포함되어 있지 않으면 자동 실행하지 않는다. 필요한 질문은 현재 세션의 질문 도구로 한 번에 한 결정씩 묻는다.

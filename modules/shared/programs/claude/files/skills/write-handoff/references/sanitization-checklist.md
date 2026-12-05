@@ -5,8 +5,6 @@
 
 적용 범위: GitHub에 게시되는 산출물 — `create-issue`의 이슈 본문, `write-handoff` 기본 모드의 이슈 코멘트, `create-pr`의 PR 본문. `write-handoff` 로컬 모드(`HANDOFF-*.local.md`)는 공개 게시물이 아니므로 S1 중 시크릿/토큰/키/복호화 값 금지만 적용한다 ([local-workflow.md](local-workflow.md)의 로컬 킥오프 구조 참조).
 
-배경: 이 repo는 PUBLIC이다. 기존 규칙은 "시크릿 금지" 수준에 머물러 절대경로·개인/회사 식별자를 놓치거나, 반대로 유용한 repo-relative 맥락까지 과하게 지우는 즉석 판단이 반복됐다. 상세 배경과 실전 사례는 #405 참조.
-
 ---
 
 ## 핵심 원칙
@@ -94,10 +92,4 @@ S1과 겹치면 S1이 우선한다 — 아래 보존 범주에 속해도 문자�
 - 에러 로그를 통째로 붙여넣으면서 홈 디렉토리 절대 경로(사용자명 포함)를 그대로 노출 → repo-relative 또는 `~/` 표기로 치환한다.
 - "회사 A 전용 커넥터에서 재현" 같은 내부 식별 표현을 그대로 게시 → 일반 명사 또는 공개 제품 예시로 대체한다.
 
-✅ GOOD: `"~/.claude/settings.json 심링크가 깨진 상태에서 modules/shared/programs/claude/default.nix:120의 배선이 적용되지 않음"` — 홈 경로는 `~/` 표기, repo 근거는 repo-relative로 보존.
-
----
-
-## 관련 이슈
-
-- #405 — 본 체크리스트 도입 이슈 (sanitization 즉석 판단의 규칙화).
+✅ GOOD: `"~/.claude/settings.json 심링크가 깨진 상태에서 modules/shared/programs/claude/default.nix의 .claude/settings.json 배선이 적용되지 않음"` — 홈 경로는 `~/` 표기, repo 근거는 repo-relative로 보존.

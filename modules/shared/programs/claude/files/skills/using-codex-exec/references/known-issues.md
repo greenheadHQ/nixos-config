@@ -27,9 +27,7 @@ git rev-parse --show-toplevel
   `command -v codex-exec-supervised` → `codex-exec-supervised --check` →
   확인된 Codex 절대경로 순으로 진단한다.
 
-오류 기록은 stdout, stderr, `-o` 결과, exit code를 분리한다. JSON/JSONL parser 앞에
-`2>&1`를 두지 않고, pipeline은 `set -o pipefail`과 zsh `pipestatus`로 Codex exit를 보존한다.
-`| head`, `| tail`, 뒤이은 `; echo $?`는 원래 exit를 가릴 수 있다.
+오류 기록의 채널 분리는 [execution-contracts.md 셸 transport 계약](execution-contracts.md#셸-transport-계약)을 따른다.
 
 | 오류 분류 | 재시도 정책 | 관측 출처 |
 |----------|-------------|----------|
@@ -49,9 +47,7 @@ non-retryable: `Not inside a trusted directory ...`, `unexpected argument`, clap
 인자 오류 — 결정론적 인자/환경 오류인데 rc 1이라 일반 실패와 구분되지 않는다. stderr 문자열로
 식별해 즉시 교정하고, 같은 명령을 재시도 루프에 넣지 않는다.
 
-SSH/원격 장기 실행은 약 10분 무출력 뒤 완료된 실측이 있으므로 무출력만으로 중단이라 단정하지
-않는다. 반대로 프로세스 생존만으로 정상이라 단정하지도 않는다. outer timeout을 두고 종료 후
-`test -s "$RESULT"`로 산출물을 검증한다.
+SSH/원격 장기 실행의 무출력·생존 판정은 [using-claude-p SKILL.md "SSH 크로스머신 요약"](../../using-claude-p/SKILL.md#ssh-크로스머신-요약)과 같다.
 
 ### 0-1. stderr 원인 분류 절차
 
@@ -100,64 +96,7 @@ error: the argument '[PROMPT]' cannot be used with '--uncommitted'
 error: the argument '[PROMPT]' cannot be used with '--commit <SHA>'
 ```
 
-근본 원인 — 소스코드 레벨 분석:
-
-Codex CLI의 `codex-rs/protocol/src/protocol.rs`에서 `ReviewTarget`이 enum으로 정의되어 있다:
-
-```rust
-pub enum ReviewTarget {
-    UncommittedChanges,
-    BaseBranch { branch: String },
-    Commit { sha: String, title: Option<String> },
-    Custom { instructions: String },
-}
-```
-
-4개 변형(variant)이 상호 배타적이며, `ReviewRequest` 구조체에 `additional_instructions` 필드가 존재하지 않는다. 따라서 `Custom` variant(사용자 PROMPT)와 나머지 preset variant(`BaseBranch`, `UncommittedChanges`, `Commit`)를 동시에 선택할 수 없다.
-
-CLI 인자 파서(`codex-rs/exec/src/cli.rs`)에서 `ReviewArgs` 구조체가 clap의 `conflicts_with_all`로 이 배타성을 강제한다:
-
-```rust
-#[arg(
-    long = "uncommitted",
-    conflicts_with_all = ["base", "commit", "prompt"]
-)]
-pub uncommitted: bool,
-
-#[arg(
-    long = "base",
-    conflicts_with_all = ["uncommitted", "commit", "prompt"]
-)]
-pub base: Option<String>,
-
-#[arg(
-    long = "commit",
-    conflicts_with_all = ["uncommitted", "base", "prompt"]
-)]
-pub commit: Option<String>,
-```
-
-각 preset의 리뷰 프롬프트는 `codex-rs/core/src/review_prompts.rs`에 하드코딩되어 있다:
-
-- `UNCOMMITTED_PROMPT`: "Review the current code changes (staged, unstaged, and untracked files)..."
-- `BASE_BRANCH_PROMPT`: "Review the code changes against the base branch '{baseBranch}'..."
-- `COMMIT_PROMPT`: "Review the code changes introduced by commit {sha}..."
-
-이슈 추적:
-
-| 이슈/PR | 상태 | 설명 |
-|---------|------|------|
-| [#7825](https://github.com/openai/codex/issues/7825) | CLOSED AS NOT PLANNED (2026-03-29) | 이슈는 종결됐지만 0.144.1 runtime 제약은 유지. |
-| [#11903](https://github.com/openai/codex/pull/11903) | CLOSED (미머지, 2026-02-16) | `additional_instructions: Option<String>`을 `ReviewRequest`에 추가하는 PR. `ReviewTarget` 해석 후 비어있지 않은 추가 지시를 append하는 구현. invitation-only 기여 정책으로 close됨. |
-| [#6432](https://github.com/openai/codex/issues/6432) | OPEN (2025-11-09~) | headless review 전체 제안. `custom [PROMPT\|-]` preset 포함. 부분 구현 상태. |
-
-커뮤니티 프로토타입:
-- @agisilaos의 포크: https://github.com/agisilaos/codex/compare/main...feat/review-optional-comments-clean
-- 3개 커밋으로 `additional_instructions`를 protocol/core/TUI/app-server/exec 전체에 전파하는 구현.
-
-대안:
-- SKILL.md 의사결정 트리의 "방법 A" (AGENTS.md) 또는 "방법 B" (exec 우회) 참조.
-- 향후 CLI 업데이트로 이 제약이 해소될 수 있으므로, `codex exec review --help` 출력을 주기적으로 재확인한다.
+대안: SKILL.md 의사결정 트리의 "방법 A" (AGENTS.md) 또는 "방법 B" (exec 우회) 참조.
 
 재검증 방법: 아래 명령이 에러 없이 실행되면 제약이 해소된 것이다:
 
@@ -173,16 +112,8 @@ codex_rc=$pipestatus[2]
 
 ### 2. review `-o` upstream bug — 빈 파일 생성 (0.142.5에서 해소됨)
 
-심각도: 높음 (해소 전 기준 — 버전 하한 판단 근거로 보존)
-
-0.144.1에서 `-o`와 stdout 모두 정상이다 (재확인: 2026-07-10). 실제 버그가 있는 diff에
-`review --uncommitted -o`를 실행해 두 채널에 동일 review가 기록되고 `-o` 파일이 non-empty임을
-확인했다. stderr에는 진행 로그와 사본이 있었으며, upstream [#12502](https://github.com/openai/codex/issues/12502)는
-여전히 open이지만 보고 내용은 “review가 stdout 대신 stderr로 감”이다. 로컬 0.144.1에서는 그 회귀도
-재현되지 않았다. upstream 상태와 로컬 판정을 분리한다. 관측 출처: 통제 smoke.
-
-해소 전 역사: v0.104.0~v0.115.0-alpha에서는 `Warning: no last agent message; wrote empty content`와
-0바이트 `-o` 파일을 직접 재현했다. 이 기록은 버전 하한 판단용으로만 보존한다.
+0.144.1에서 `-o`와 stdout 모두 정상이다 (재확인: 2026-07-10). upstream [#12502](https://github.com/openai/codex/issues/12502)(open)의
+stderr 회귀도 로컬에서는 재현되지 않았다. 관측 출처: 통제 smoke.
 
 재검증 방법: 실제 diff가 있는 저장소에서 stdout/stderr/result를 분리한 뒤 두 결과를 확인한다.
 
@@ -225,16 +156,10 @@ test "$rc" -eq 0 && test -s /tmp/review-result.md && test -s /tmp/review.stdout
 
 ### 5. `unexpected argument '--approval-mode' found`
 
-원인: `codex exec`는 `--approval-mode` 플래그를 받지 않는다. review/resume의 공개 surface에는
-승인 관련 CLI 플래그가 없고, exec에는 0.147.0부터 `--approve-for-me`가 있다 (workspace-write
-sandbox의 자동 리뷰로 승인 라우팅 — cli-reference.md exec 전용 표 참조). 플래그 없는 기본 실행의
-approval은 `never`이며 시작 배너의 `approval:` 값으로 재확인한다 (재확인: 2026-08-15, 0.147.0).
+원인: `codex exec`는 `--approval-mode` 플래그를 받지 않는다 — 승인·sandbox 플래그 목록은 각 `--help`가 정본이다.
+플래그 없는 기본 실행의 approval은 `never`이며 시작 배너의 `approval:` 값으로 재확인한다 (재확인: 2026-08-15, 0.147.0).
 
-해결: 세밀한 샌드박스 조정이 필요하면 exec에서 `-s, --sandbox <MODE>`를 사용한다 (review/resume은 `-s` 미지원 — config.toml의 `sandbox_mode`를 따른다). 그 외 조정은 `-c key=value`로 처리한다.
-
-과거 승인 자동화 + workspace-write 단축 플래그 `--full-auto`는 0.147.0에서 완전 제거되어
-전 서브커맨드에서 rc 2 `unexpected argument`로 즉시 실패한다 (아래 "버전별 변천" 참조).
-새 문서/스크립트는 `-s workspace-write`를 사용한다.
+해결: 세밀한 샌드박스 조정이 필요하면 exec에서 `-s, --sandbox <MODE>`를 사용한다 (review/resume은 `-s` 미지원 — config.toml의 `sandbox_mode`를 따른다). 그 외 조정은 `-c key=value`로 처리한다. `--full-auto` 제거는 [execution-contracts.md gotcha 2](execution-contracts.md#gotchas) 참조.
 
 ### 6. 결과 파일이 비어 있음 (`-o` 사용 시)
 
@@ -363,15 +288,15 @@ PROMPT
 
 ⚠️ `run_in_background` 환경: 여기서 Bash tool 호출을 종료하고, 아래를 별도 호출로 실행한다 (§11 하위 항목).
 
-```bash
+```zsh
 rm -f /tmp/smoke-result.md   # 이전 실행의 non-empty 잔존 결과로 인한 오판 방지
 set -o pipefail
 cat /tmp/smoke.md | env CODEX_PROGRAMMATIC=1 codex-exec-supervised \
   -s workspace-write -o /tmp/smoke-result.md - \
   > /tmp/smoke.stdout 2> /tmp/smoke.stderr
-# PIPESTATUS는 다음 명령에서 리셋되므로 배열을 먼저 스냅샷한다 (cat 실패도 판정에 포함).
-pipe_rcs=("${PIPESTATUS[@]}")   # zsh는 ("${pipestatus[@]}") — 인덱스가 1부터
-[ "${pipe_rcs[0]}" -eq 0 ] && [ "${pipe_rcs[1]}" -eq 0 ] \
+# pipestatus는 다음 명령에서 리셋되므로 배열을 먼저 스냅샷한다 (cat 실패도 판정에 포함).
+pipe_rcs=("${pipestatus[@]}")   # zsh 1-base. bash로 옮기면 PIPESTATUS와 0-base를 함께 쓴다
+[ "${pipe_rcs[1]}" -eq 0 ] && [ "${pipe_rcs[2]}" -eq 0 ] \
   && test -s /tmp/smoke-result.md && grep -q "SMOKE_DONE" /tmp/smoke-result.md
 ```
 
@@ -396,7 +321,7 @@ wrapper exit 0, non-empty 결과, 기대한 완료 표식이 모두 확인되면
 | `cat file \| env CODEX_PROGRAMMATIC=1 codex exec ... -` (stdin pipe) 별도 Bash tool 호출 | OK | 각 호출이 독립 shell — pipe EOF가 stdin을 닫음 |
 | `env CODEX_PROGRAMMATIC=1 codex exec "$(cat file)"` (인라인 인자) | OK | shell 확장 후 인자 전달 |
 | `env CODEX_PROGRAMMATIC=1 codex exec < file` (file redirect) | OK | 정상 작동 |
-| 병렬 Bash tool 호출 (foreground) | OK | tool-level 병렬화, 전부 완료까지 대기 |
+| 한 응답의 여러 Bash tool 호출 (foreground) | OK — 단 병렬이 아니라 직렬 실행 | 실제 병렬은 `run_in_background: true`뿐 ([using-claude-p SKILL.md "호출 상한"](../../using-claude-p/SKILL.md#호출-상한-bash-tool-경유)) |
 | Bash tool `run_in_background: true` | OK | background 실행, 각 완료 시 자동 알림 |
 
 (programmatic codex 호출은 모두 `env CODEX_PROGRAMMATIC=1`을 codex 프로세스에 적용한다 — issue #585.)
@@ -428,7 +353,7 @@ Codex 세션의 native subagent 경로와 일반 터미널에는 이 제약을 �
 
    > literal 재사용 환각 주의 (issue #632): split-call examples에서 `DA_DIR`/`TDIR` 같은 mktemp 경로를 다음 호출에 넘길 때 stdout에 출력된 리터럴 경로를 byte-level 그대로 사용하고, 호출 직전 `[ -d "$DIR" ]` guard로 fail-fast한다. full rule은 위 [`literal 재사용 시 random suffix 환각 금지`](#literal-재사용-시-random-suffix-환각-금지-issue-632)를 따른다.
 
-2. 각 codex exec를 별도 Bash tool 호출로 병렬 실행 (필요 수만큼 동시) — programmatic 호출은 §15 supervised wrapper(Layer 1) 사용:
+2. 각 codex exec를 별도 Bash tool 호출로 실행 (foreground 호출은 직렬로 실행되므로 실제 병렬은 아래 2b) — programmatic 호출은 §15 supervised wrapper(Layer 1) 사용:
    ```bash
    # 직전 stdout이 정확히 `DA_DIR=/tmp/da-a1b2c3`였을 때만 이 값을 사용.
    DA_DIR=/tmp/da-a1b2c3
@@ -447,29 +372,7 @@ Codex 세션의 native subagent 경로와 일반 터미널에는 이 제약을 �
 
 Background 대안 — 다수 병렬 실행 시 LLM 블로킹 방지:
 
-2b. 각 codex exec를 Bash tool `run_in_background: true`로 실행 — programmatic 호출은 §15 supervised wrapper(Layer 1) 사용 (foreground 예시와 동일 명령):
-    ```zsh
-    # 직전 stdout이 정확히 `DA_DIR=/tmp/da-a1b2c3`였을 때만 이 값을 사용.
-    DA_DIR=/tmp/da-a1b2c3
-    [ -d "$DA_DIR" ] || { echo "missing DA_DIR=$DA_DIR"; exit 1; }
-    [ -f "$DA_DIR/domain.md" ] || { echo "missing prompt=$DA_DIR/domain.md"; exit 1; }
-    # Bash tool 호출 시 run_in_background: true 파라미터 사용
-    # Bash tool 셸은 zsh이므로 아래는 zsh 형태다 (bash에서 재사용하려면 pipestatus →
-    # PIPESTATUS, 인덱스 1-base → 0-base로 바꾼다). 잘못된 배열을 쓰면 rc가 빈 값이 되어
-    # `.rc`가 비고 exit 값이 무의미해진다 — 계약 자체가 무력화된다.
-    cat "$DA_DIR/domain.md" | env CODEX_PROGRAMMATIC=1 codex-exec-supervised \
-      --sandbox read-only --ignore-user-config --ignore-rules --ephemeral \
-      -c model_reasoning_effort="medium" \
-      -o "$DA_DIR/domain-result.md" \
-      - \
-      2>"$DA_DIR/domain-stderr.log"
-    pipe_rcs=("${pipestatus[@]}")              # 배열 먼저 스냅샷 (다음 명령이 리셋한다)
-    rc="${pipe_rcs[2]}"                        # codex의 rc
-    [ -n "$rc" ] && [ -n "${pipe_rcs[1]}" ] || { echo "rc 캡처 실패 — 셸/배열 불일치" >&2; exit 1; }
-    [ "${pipe_rcs[1]}" = "0" ] || rc="${pipe_rcs[1]}"   # 좌측 cat 실패도 판정에 반영
-    printf '%s' "$rc" > "$DA_DIR/domain.rc"    # rc 영속화 — 알림 유실 대비·병렬 배리어의 정본
-    exit "$rc"                                 # 완료 알림에 codex rc가 실리게 한다
-    ```
+2b. 각 codex exec를 Bash tool `run_in_background: true`로 실행 — 위 2의 guard에 [execution-contracts.md "background 발사의 rc 계약"](execution-contracts.md#background-발사의-rc-계약)의 표준 발사 형태(supervised wrapper + `.rc` 영속화 + `exit "$rc"`)를 쓴다.
     - LLM이 즉시 반환받아 사용자와 대화 가능
     - 각 완료 시 자동 알림 수신 (sleep/poll 금지) — 단 알림은 best-effort다 (미검증 — 세션
       집계에서 background 발사 42건 중 9건, 약 21%가 알림 없이 종료). 단일 실행은 알림으로
@@ -482,11 +385,6 @@ Background 대안 — 다수 병렬 실행 시 LLM 블로킹 방지:
       남긴다.
       mktemp 경로는 추측·wildcard glob이 아니라 출력 첫 줄 또는 sentinel 파일에서 파싱한다.
       프로세스 수를 완료 신호로 쓰지 않는다 (`pgrep` 패턴은 ERE라는 함정 포함).
-    - 완료 알림의 exit code는 래핑 셸의 최종 rc다 — 위처럼 `exit $rc`로 끝내지 않고 꼬리
-      echo/cat을 두면 전건 실패도 `completed (exit code 0)`으로 통지된다
-      (execution-contracts.md "background 발사의 rc 계약"; 2.1.233 하네스 A/B 실측)
-    - `.rc` 파일 부재 자체를 실패로 취급한다 (guard 조기 exit 은폐 방지)
-    - 모든 완료 알림 수신 후 결과 파일 일괄 수집
 
 3b. foreground와 동일하게 결과 파일로 수집. `-o` 결과 파일은 프로세스 종료 시 생성됨 —
     실행 중에는 0바이트 생성·append가 아니라 아예 존재하지 않다가 exit 직전 한 번에 쓰인다
@@ -575,36 +473,11 @@ cat "$TDIR/prompt.md" | env CODEX_PROGRAMMATIC=1 codex-exec-supervised \
 
 ### 13. 병렬 Bash 호출 시 codex exec background 전환 → stdin hang
 
-> 대체됨: 이 항목의 `< /dev/null` 해결 패턴은 §14의 stdin pipe 패턴으로 대체되었다. 새 코드에서는 §14를 따른다. 이 항목은 역사적 기록으로 보존한다.
-
-심각도: 높음 — Claude Code에서 병렬 Bash tool 호출 시 발생
-
-증상: foreground로 실행한 codex exec가 Claude Code에 의해 background로 자동 전환됨. background 전환 후 `Reading additional input from stdin...`에서 무한 대기. 결과 파일(`-o`)이 생성되지 않고 프로세스가 Ss(sleeping) 상태로 남음.
-
-재현: 2개 이상의 Bash tool 호출을 동시에 보내면, 하나가 완료된 후 나머지가 background로 전환될 수 있음. 단독 실행에서는 발생하지 않음.
-
-근본 원인: Claude Code Bash tool이 병렬 실행 시 background 전환하면서 stdin이 적절히 닫히지 않음. codex exec는 인자로 프롬프트를 받아도 stdin이 열려있으면 추가 입력을 기다림.
-
-해결: 모든 codex exec 호출에 `< /dev/null`을 추가하여 stdin을 즉시 EOF로 만든다. (아래 명령의
-샌드박스 플래그는 §13 최초 기록 당시의 자동실행 단축 플래그를 현재 공개 표기인
-`-s workspace-write`로 치환한 것 — stdin EOF 해결 패턴 자체와는 무관하다.)
-```bash
-command codex exec -s workspace-write --ephemeral -o "$DIR/result.md" "$(cat prompt.md)" < /dev/null
-```
-
-참고: Codex 공식 플러그인의 background 작업은 `stdio: "ignore"`로 stdin/stdout/stderr를 모두 /dev/null로 리다이렉트한다 (동일 효과).
-
-관련 upstream: [#20919](https://github.com/openai/codex/issues/20919) (non-TTY stdin hang),
-[#19945](https://github.com/openai/codex/issues/19945) (TTY 분리 + 긴 prompt silent crash, 0.124 회귀).
-관측 출처: 실전 재발 사례. 현재 semantic 재검증 미수행 (v0.142.5 기준 서술 유지).
+> 대체됨: 이 항목의 `< /dev/null` 해결 패턴은 §14의 stdin pipe 패턴으로 대체되었다. 새 코드에서는 §14를 따른다.
 
 ### 14. stdin pipe로 §13의 stdin hang을 구조적 해결
 
 심각도: 해결 패턴 — §13의 `< /dev/null` 패턴을 대체하는 더 구조적인 접근
-
-배경: §13은 "모든 codex exec 호출에 `< /dev/null`을 추가"하여 stdin hang을 해결했다. 그러나 `< /dev/null`이 있어도 비결정적으로 hang이 발생하는 사례가 보고되었다 (#443 DA for_pr R4, 2026-04-11). stdin pipe(`cat file | codex exec ... -`)는 pipe EOF 메커니즘으로 stdin을 닫아 동일 문제를 더 확실히 해결한다.
-
-근본 원인 정정: 이슈 #453의 원래 가설인 "`"$(cat file)"`에서 diff의 shell 메타문자가 재해석된다"는 PoC로 반증됨. `"$(cat file)"` 패턴에서 파일 내용의 `$()`, backtick, `<`, `>` 등은 shell이 재해석하지 않는다 (따옴표 안의 명령 치환 결과는 리터럴로 전달됨). 실제 원인은 §13과 동일한 "background 전환 시 stdin 미닫힘"이다.
 
 해결: stdin pipe로 프롬프트를 전달한다. pipe EOF가 codex exec의 stdin을 구조적으로 닫는다.
 
@@ -622,35 +495,21 @@ cat "$DIR/prompt.md" | env CODEX_PROGRAMMATIC=1 codex-exec-supervised -s workspa
 
 §13과의 관계: §13의 `< /dev/null` 해결 패턴은 여전히 유효하지만, stdin pipe가 더 구조적인 대안이다. pipe는 (1) 프롬프트 전달과 (2) stdin EOF를 하나의 메커니즘으로 통합한다.
 
-실증: 다수 codex exec를 `cat file | env CODEX_PROGRAMMATIC=1 codex exec ... - (run_in_background: true)`로 병렬 실행 → 모두 `-o` 결과 파일 정상 생성 (codex v0.120.0, 2026-04-11; marker는 issue #585에서 도입).
-
-발견 세션: #443 PR 작업 중 DA for_pr R4 (2026-04-11). Correctness reviewer가 대규모 diff 포함 프롬프트에서 hang.
-
-관련 upstream: [#20919](https://github.com/openai/codex/issues/20919) (non-TTY stdin hang),
-[#19945](https://github.com/openai/codex/issues/19945) (TTY 분리 + 긴 prompt silent crash, 0.124 회귀).
 관측 출처: 실전 재발 사례. 현재 semantic 재검증 미수행 (v0.142.5 기준 서술 유지).
 
 ### 15. `codex-exec-supervised` wrapper로 §14 위에 timeout budget 한계 보강 (issue #593)
 
 심각도: 보강 패턴 — §14 stdin pipe + supervised wrapper로 inline TOML override 등 잔존 hang 축의 폭발 반경을 timeout으로 유한화
 
-배경 (issue #593): §14의 stdin pipe 패턴을 따른 호출도 다음 추가 요인이 결합되면 silent hang 가능:
-
-1. `-c hooks.<event>='[...]'` inline TOML override — Mac codex 0.128 8 PoC variant 중 vH(host HOME + no override + stdin pipe + read-only)만 OK, override 포함 vA-G + vJ 모두 hang. Agent D source 분석은 `-c` parse/merge 정상이지만 override shape가 hook engine MatcherGroup 등록 실패 가능성을 시사 (정밀 위치 [UNVERIFIED]).
-2. (역사 각주 — 현행 소멸) 도입 당시(2026-05) npm wrapper(@openai/codex) 패키징은 `codex-cli/bin/codex.js`의 `spawn(binaryPath, args, {stdio:"inherit", env})`이 detach/process group 생성 없이 native를 호출해, `timeout` 단독으로는 wrapper PID만 죽고 native binary가 잔존할 수 있었다. 현재 `modules/shared/programs/codex/`는 공식 native installer로 최초 설치하며, CLI가 갱신을 소유한다. 일반 CLI 경로에 중간 npm 프로세스가 없는 구조는 유지된다. 2026-08 당시 native binary 직핀 설치에서의 실측은 `timeout --kill-after` 단독 감독의 exit 124 직후 codex 프로세스 잔존 0이었다.
+배경 (issue #593): §14의 stdin pipe 패턴을 따른 호출도 `-c hooks.<event>='[...]'` inline TOML override가
+결합되면 silent hang 가능 — Mac codex 0.128 8 PoC variant 중 vH(host HOME + no override + stdin pipe +
+read-only)만 OK, override 포함 vA-G + vJ 모두 hang.
 
 후속 5-variant 실측에서도 `-c hooks.*` inline override 제거 시 12초 안에 성공하고 override
 포함 시 hang했다. `Reading additional input...` banner만으로 hang을 판정하지 말고 banner + 무진척 +
 `-o` 결과 미생성을 함께 확인한다. 관측 출처: 통제 smoke.
 
-외부 evidence:
-- [gstack#1034](https://github.com/garrytan/gstack/issues/1034) — Claude Code Bash 비대화형 세션에서 argv prompt + 열린 stdin → EOF 대기. macOS, codex v0.121. fix: `</dev/null`.
-- [gstack#1045](https://github.com/garrytan/gstack/issues/1045) — 최소 재현: `codex exec "Reply PONG" -s read-only` hang, `</dev/null` 즉시 반환. codex-cli v0.118. fix: `codex exec/review/resume` 호출에 `</dev/null`.
-- [oh-my-codex#1449](https://github.com/Yeachan-Heo/oh-my-codex/issues/1449) — Codex worker prompt-mode에서 stdin pipe가 열린 채 남으면 EOF 대기. fix: initial prompt write 후 stdin close, non-git cwd는 `--skip-git-repo-check`.
-- [codex_sdk README](https://github.com/nshkrdotcom/codex_sdk) — SDK가 one-shot argv-prompt 실행 시 upstream CLI가 EOF 대기하지 않게 stdin을 닫는다고 명시.
-- 본 repo와 동일 증상 OpenAI upstream issue는 미발견 (정확 매치는 외부 wrapper/skill repo에서만 반복).
-
-해결: programmatic codex exec 호출은 supervised wrapper(`codex-exec-supervised`)를 사용한다. wrapper는 absolute store path 우선 + capability-probe fallback으로 `timeout`/`gtimeout`(SIGTERM 후 `--kill-after` SIGKILL 승급)을 적용한다 — 2026-08 실측상 setsid는 종료 보장에 기여하지 않으며 제거는 후속 PR 범위다 (실측 상세·제거 게이트는 아래 "실증 갱신" 블록이 정본; 그 전까지 wrapper는 setsid도 요구한다). stdin EOF는 pipe(`cat file | ... -`) 또는 file redirect(`< file`) 둘 다 허용 — 둘 다 §14의 stdin EOF 보장 패턴이다. Layer 1 호출에서는 pipe 형태가 일반적이다.
+해결: programmatic codex exec 호출은 supervised wrapper(`codex-exec-supervised`)를 사용한다 — timeout·SIGKILL 승급·setsid 요구 등 동작 정본은 [스크립트 헤더](../../../../../../scripts/codex-exec-supervised.sh), setsid 실측은 아래 "실증 갱신" 블록이다. stdin EOF는 pipe(`cat file | ... -`) 또는 file redirect(`< file`) 둘 다 허용 — 둘 다 §14의 stdin EOF 보장 패턴이다. Layer 1 호출에서는 pipe 형태가 일반적이다.
 
 ```bash
 # §14 stdin pipe + §15 supervised wrapper 결합 (Layer 1 — 모든 programmatic 호출 공통)
@@ -671,7 +530,7 @@ wrapper 사전 검증(precheck) 동작 ([`modules/shared/scripts/codex-exec-supe
 
 wrapper postcondition (opt-in — issue #1228): `CODEX_EXEC_REQUIRE_NONEMPTY=<절대경로>`를 설정하면 codex가 exit 0인데 그 경로가 non-empty regular file이 아닐 때(부재/0 byte/디렉터리) wrapper가 rc 3 + stderr 식별자 `codex-exec-supervised: empty output`으로 실패한다. codex exit 0 + `-o` 결과 파일 0 byte 실사례 대응이며, passthrough 순수성(#1086) 때문에 wrapper가 `-o`를 파싱하지 않고 호출자가 경로를 env로 알려준다. 소비자 판별 계약: rc 3 단독이 아니라 rc 3 + 해당 stderr 식별자 조합 (codex 자체도 3을 반환할 수 있다). 호출자 계약: 실행 전 대상 파일을 삭제/초기화해야 한다 — 이전 실행의 stale 파일이 있으면 이번 실행이 아무것도 안 써도 통과한다. 검사는 timeout 감독 아래 shim에서 codex rc 0일 때만 수행되므로 124/137 등 timeout·codex 오류 rc는 보존된다.
 
-Nix wiring ([`modules/shared/programs/shell/default.nix`](../../../../../shell/default.nix)): home.file로 `~/.local/bin/codex-exec-supervised`를 `pkgs.writeShellScript` wrapper에 link한다. wrapper가 `CODEX_EXEC_TIMEOUT_BIN`/`CODEX_EXEC_SETSID_BIN`에 `pkgs.coreutils`/`pkgs.util-linux`의 absolute store path를 export한 뒤 raw script(`modules/shared/scripts/codex-exec-supervised.sh`)를 exec한다. wrapper는 PATH를 변경하지 않으므로 사용자 PATH의 BSD coreutils가 보존된다 (mac `stat -f %m` 같은 BSD 호출 의미 보존).
+Nix wiring 정본: [`modules/shared/programs/shell/default.nix`](../../../../../shell/default.nix)의 `codex-exec-supervised` 항목과 스크립트 헤더.
 
 오케스트레이션 vs 자문 (Layer 2 — `-C scratch` 추가): consult 전용 호출(외부 LLM에 옵션을 자문하는 비-repo 작업)은 Layer 1 위에 `-C <non-repo-scratch-dir>` + `--skip-git-repo-check`를 추가한다. 코드 reviewer/auditor는 repo cwd가 필요하므로 Layer 2를 적용하지 않는다.
 
@@ -687,21 +546,17 @@ Retired historical context (#634): `tests/test-codex-hook-fixtures.sh`의 기존
 
 §14와의 관계: §14는 stdin EOF 보장을 stdin pipe로 구조적으로 제공한다. §15는 그 위에 timeout budget + SIGKILL 승급을 추가해, stdin 규약이 깨지거나 override 결합 hang이 발생해도 폭발 반경을 유한하게 만든다. 두 패턴은 결합 사용한다.
 
-실증 (도입 시점 — Mac codex 0.128, npm 패키징): `read_prompt_from_stdin(StdinPromptBehavior::OptionalAppend)` source line + npm wrapper spawn 시 detach 부재 직접 검증. 외부 보고 4종(gstack #1034/#1045, codex_sdk, oh-my-codex #1449)이 stdin EOF fix path를 일관되게 제시.
-
 실증 갱신 (2026-08-10 — codex 0.147.0, native 직핀; setsid 실측 서술의 정본 블록 — 다른 위치의 언급은 이 블록을 참조한다). 각 항목의 재검증 명령을 병기한다 (codex 업그레이드 시 이 명령들로 스탬프 유효성을 재확인한다; 전부 read-only sandbox + 소액 API 비용):
 
 ① stdin optional-append hang은 여전히 재현된다 — upstream [#20919](https://github.com/openai/codex/issues/20919)·[#27019](https://github.com/openai/codex/issues/27019) OPEN, opt-out 플래그 없음. 재검증: `command timeout 60 zsh -c 'sleep 300 | command codex exec --sandbox read-only --skip-git-repo-check --ephemeral "1+1?"'` → `Reading additional input from stdin...` 후 무진행·rc 124면 재현 유지, 정상 응답이면 스탬프 낡음.
 
 ② npm wrapper 잔존 축은 소멸 — `timeout --kill-after` 단독 감독으로 codex 본체 정리 확인. 재검증: `command timeout --kill-after=5 45 codex exec --sandbox read-only --skip-git-repo-check --ephemeral "긴 응답을 300초 동안 생성하라" < /dev/null; sleep 2; pgrep -fl 'libexec/codex'` → 잔존 프로세스 0이면 유지.
 
-③ mac+Linux hazard 분리 실험에서 process group은 GNU timeout 자신이 생성하고(비-foreground 모드) SIGTERM 무시 hang의 유일한 구제는 `--kill-after`(SIGKILL 승급)이며 setsid는 결과를 바꾸지 않는다. 재검증(합성, codex 불필요): SIGTERM 무시 스크립트(`trap '' TERM; sleep 60`)를 (a) `timeout --kill-after=3 6 …` (b) `setsid --wait timeout --kill-after=3 6 …` (c) `setsid --wait timeout 6 …` 세 분기로 실행 → (a)(b)만 137/약 9초 종료·(c)는 무한 대기면 유지 (동일 매트릭스를 mac과 `ssh minipc` 양쪽에서). setsid 의존 제거는 real-codex Linux 매트릭스 재확인(계정 quota 리셋 2026-08-16 이후; 그 전까지는 합성 hazard 실험 대체)을 게이트로 하는 후속 PR 범위다.
+③ mac+Linux hazard 분리 실험에서 process group은 GNU timeout 자신이 생성하고(비-foreground 모드) SIGTERM 무시 hang의 유일한 구제는 `--kill-after`(SIGKILL 승급)이며 setsid는 결과를 바꾸지 않는다. 재검증(합성, codex 불필요): SIGTERM 무시 스크립트(`trap '' TERM; sleep 60`)를 (a) `timeout --kill-after=3 6 …` (b) `setsid --wait timeout --kill-after=3 6 …` (c) `setsid --wait timeout 6 …` 세 분기로 실행 → (a)(b)만 137/약 9초 종료·(c)는 무한 대기면 유지 (동일 매트릭스를 mac과 `ssh minipc` 양쪽에서). setsid 의존 제거는 real-codex Linux 매트릭스 재확인을 게이트로 하는 후속 PR 범위이며, 현재 wrapper는 여전히 setsid를 요구한다 (부재 시 exit 127 — `modules/shared/scripts/codex-exec-supervised.sh`).
 
 ④ codex가 자체 process group으로 분리해 띄운 exec-tool 자식은 wrapper로도 회수되지 않는다 (supervisor 레벨에서 원리적 커버 불가 — upstream 영역). 갱신 (2026-08-12 mac 실측, codex 0.147.0): 이 분리는 조건부가 아니라 shell 도구 자식의 기본 동작이다 — codex 프로세스 자신은 timeout 그룹에 속해 정리되지만, shell 자식은 항상 자체 PGID로 분리되어 supervisor 종료 후 `PPID=1`로 잔존한다. `tests/test-codex-hook-fixtures.sh --live`의 marker residual 시나리오가 이 leak을 상시 관측·기록·정리한다 (fail 아님 — wrapper 소유 그룹 잔존만 fail). 재검증: `CODEX_EXEC_TIMEOUT_SECONDS=40 codex-exec-supervised --sandbox read-only --skip-git-repo-check --ephemeral "shell 도구로 sleep 150을 실행하라" < /dev/null; sleep 2; ps -axo pid,ppid,pgid,command | grep 'sleep 150'` → `PPID=1`·자기 PGID로 잔존하면 유지 (확인 후 잔존 프로세스는 kill로 정리).
 
 ⑤ codex 0.129.0부터 hooks는 persisted hook trust가 없으면 조용히 발화하지 않는다 (도입: upstream PR [openai/codex#20321](https://github.com/openai/codex/pull/20321) "hook trust metadata and enforcement" — rust-v0.129.0 릴리스 노트에 최초 등재; 사용자 보고: [openai/codex#21615](https://github.com/openai/codex/issues/21615). 본 저장소는 0.147.0에서 2026-08-12 mac 실측으로 재관측했다. 미발화가 에러 없이 정상 종료로 보이므로 hook 로그 부재 외 신호가 없다). inline `-c hooks.<event>` override와 sandbox `CODEX_HOME/config.toml` 등록 hook 모두 해당하며, sandbox 유무·`--ephemeral` 유무와 무관하다. hook source를 스스로 작성·검증하는 자동화(fixture 등)는 `--dangerously-bypass-hook-trust`로 우회한다 (문구 출처는 CLI help — "automation that already vets hook sources"; 재검증: `codex help exec | grep -A2 dangerously-bypass-hook-trust`). 재검증: 임시 hook 스크립트를 `-c hooks.UserPromptSubmit` override로 등록해 플래그 없이/있이 각 1회 실행 → 플래그 없이는 미발화·있으면 발화면 유지.
-
-발견 세션: PR #588 Phase 4 머지 후 retry hang (issue #593, 2026-04-29 발생). ④ 갱신·⑤ 추가는 issue #1228 1단계 (2026-08-12).
 
 ### 16. NixOS bwrap 의존
 
@@ -889,14 +744,3 @@ Direct Codex가 라우팅·승인·쓰기 경계를 우회하는 raw 또는 임�
    `undefined`)이면 발사 전에 fail-fast한다.
 5. "작성과 발사를 별도 호출로 분리했다 ≠ 앞 호출이 성공했다" — 같은 턴의 병렬 호출이면 순서가
    보장되지 않는다. 발사 호출이 스스로 1의 guard로 재검증한다.
-## 버전별 변천 (재인용 함정)
-
-과거 세션 로그·문서 예시를 복사할 때 버전 경계를 확인한다. 본문은 현재 계약만 서술하고,
-이력은 이 표가 정본이다:
-
-| 표면 | 변천 | 현재 (0.147.0) |
-|---|---|---|
-| `--full-auto` | ~0.128 정상 수용 → 0.144.1~0.146.1 help 숨김 + hidden parser 수용 + deprecation warning → 0.147.0 완전 제거 (upstream "Remove legacy --full-auto handling", merged 2026-07-30) | 전 서브커맨드 rc 2 `unexpected argument`. wrapper 경유 동일 |
-| `--approve-for-me` | 0.147.0 신설 (upstream #36373, merged 2026-07-31; 0.146.1 미포함) | exec 전용. `-s`·`--dangerously-bypass-*`와 clap 상호 배타 |
-| 무저장 cwd `resume --last` | 0.144.1 exit 0 silent fallback (새 세션) → 0.147.0 무출력 hang 관측 (fallback 로직 자체는 잔존 — state DB 우선 조회 upstream #36809가 0.147.0에 유입) | 두 축 모두 가능 전제로 §20 처방 적용 |
-| `--output-schema` | 0.142.5부터 review/resume에도 인자 수용 | (cli-reference.md 공통 표 참조) |

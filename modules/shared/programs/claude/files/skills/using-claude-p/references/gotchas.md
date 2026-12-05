@@ -5,46 +5,8 @@
 > 항목 번호(#1, #23 등)는 최초 발견 순서를 유지하며, 카테고리별로 그룹화되어 있다.
 > 번호 순서대로가 아닌 카테고리순으로 정렬되어 있으므로, 특정 번호를 찾으려면 페이지 검색을 사용한다.
 
-## 재검증 상태 — 기준선 2026-07-10 / v2.1.206 (일부 항목은 v2.1.233 재실측)
-
-- 재검증 명령: `claude --version && claude --help && claude -p --help`
-- 런타임 관측 항목(2.1.233 스탬프)의 재검증 명령: `echo "ok" | claude -p --model haiku --output-format json`
-  (항목별 추가 플래그는 각 항목 본문에 병기). 개별 항목의 `재확인:` 스탬프는 이 표의 일괄
-  스탬프보다 우선한다.
-- 실제 실행이 확인된 항목은 `재확인: 2026-07-10, v2.1.206`, 나머지는
-  `재검증 미수행 (v2.1.202 기준 서술 유지)`로 구분한다.
-- `실전 재발 사례`는 실제 업무 사고, `통제 smoke`는 최소 probe에서만 본 현상이다. 별도 라벨이
-  없는 과거 runtime 서술은 v2.1.202 이전의 역사 관측으로 읽는다.
-
-| 항목 | 판정 |
-|------|------|
-| #1 | 재확인: 2026-07-10, v2.1.206 — variadic prompt 흡수와 입력 없음 오류 재현; stdin 부재 시 3초 watchdog 경고 후 진행 |
-| #23 | 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #24 | 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #39 | 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #40 | 공식 문서 계약(10MB cap)으로 갱신: 2026-08-15. 조기 fail-fast는 로컬 미관측 — `wc -c` 사전 게이트 권장 (#40 본문) |
-| #36/#35 | `--allowed-tools` help 표기 확인. 패턴 매칭 의미는 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #6 | 재확인: 2026-08-15, v2.1.233 — 성공 경로 top-level 배열, 이벤트 수는 런마다 가변 (구 4-event 서술 폐기). stream-json wire shape는 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #17 | 재확인: 2026-08-15, v2.1.233 — init에 skills/tools/MCP/plugins key 존재; count는 환경 snapshot. 인벤토리 추출은 `subtype=='init'` 가드 필수 (system 이벤트 다중 매치) |
-| #22 | `--debug`, `--verbose`, `--debug-file` help 표기 확인. stderr 동작은 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #2/#18/#19 | #18 hidden parser 수용 재확인: 2026-08-15, v2.1.233. #19 exit 1 + is_error:true 재확인: 2026-08-15, v2.1.233 (구 "exit 0/is_error:false" 서술 역전). #2 turn semantics는 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #4 | `--max-budget-usd` help 표기 확인. exit/subtype 동작은 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #20 | 재확인: 2026-07-10, v2.1.206 help에 `--cwd` 없음 |
-| #21 | 재확인: 2026-07-10, v2.1.206 help에 `--output-file`/`-o` 없음 |
-| #3 | skip-permissions + allowed-tools 제한 무효 재확인: 2026-07-10. 도구 거부 시 is_error:false + exit 0 재확인: 2026-08-15, v2.1.233 라이브 |
-| #43~#45 | 신설: 2026-08-15 — carve-out 5갈래·검사 강화 목록·경로 매칭 semantics는 CHANGELOG 원문 + 설치본(2.1.233) 문자열 대조 (정적 근거, 라이브 실행 아님) |
-| #46 | 재확인: 2026-08-15, v2.1.233 라이브 — 따옴표 민감성 미재현, 실제 원인은 작업 디렉토리 경계. 재검증 명령은 항목 본문의 `permission_denials` 파싱 스니펫 (allowlist·경로 조합을 직접 검사한다 — 공통 init probe로는 이 축을 검증할 수 없다) |
-| #47 | 신설: 2026-08-15 — SIGTERM 143은 공식 headless 문서 + v2.1.212 CHANGELOG. timeout 래핑 시 124로 가려짐은 로컬 실측 |
-| #7 | `--permission-mode bypassPermissions` help 선택지 확인 |
-| #12/#25/#26/#27 | `--disable-hooks`가 v2.1.206 help에 없음을 확인. hooks 결정 동작은 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #33 | `--permission-prompt-tool`이 v2.1.206 help에 없음. hidden 동작은 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #5 | `--tools`, `--mcp-config`, `--strict-mcp-config` help 표기와 `--mcp-servers`/`--no-mcp` 부재 재확인. MCP 잔존은 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #13 | `--disable-slash-commands` help 표기 확인. 실제 응답 문구는 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #38 | 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #28/#29/#37/#30 | #29 success 정상/인증실패 조합 재확인: 2026-07-10, v2.1.206. exhaustive subtype과 #28/#37/#30은 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #8/#9/#14 | `--resume`, `--append-system-prompt` help 표기 확인. 실제 context/override 동작은 재검증 미수행 (v2.1.202 기준 서술 유지) |
-| #15/#16/#32 | SSH/shell 규칙 유지; 약 10분 무출력 후 완료 사례 반영 |
-| #10/#11/#31/#34 | 재검증 미수행 또는 문서 서술 유지 (v2.1.202 기준) |
+`실전 재발 사례`는 실제 업무 사고, `통제 smoke`는 최소 probe에서만 본 현상이다. `재확인:` 스탬프나
+별도 라벨이 없는 runtime 서술은 v2.1.202 이전의 역사 관측으로 읽는다.
 
 ## 목차
 
@@ -267,29 +229,7 @@ parser 수용을 확인했다 (재확인: 2026-08-15; 한도 미도달 실행은
 과거 v2.1.202 관측 "is_error:false / exit 0"은 역전됨). `num_turns`는 한도보다 클 수 있으므로
 (`--max-turns 1`에서 `num_turns: 2` 실측) 한도 도달 추론에 `num_turns` 비교를 쓰지 않는다.
 
-### #20. `--cwd` 플래그 존재하지 않음
-
-작업 디렉토리를 변경하려면 `cd dir && claude -p`를 사용한다. `--cwd`는 v2.1.206 help에도 없다.
-
-```bash
-# ❌ 존재하지 않음
-claude -p --cwd /path/to/project "prompt"
-
-# ✅
-cd /path/to/project && echo "prompt" | claude -p
-```
-
-### #21. `--output-file` / `-o` 플래그 존재하지 않음
-
-shell redirect를 사용해야 한다. `--output-file`/`-o`는 v2.1.206 help에도 없다.
-
-```bash
-# ❌ 존재하지 않음
-claude -p -o result.txt "prompt"
-
-# ✅
-echo "prompt" | claude -p > result.txt
-```
+`--cwd`·`--output-file`/`-o` 부재(#20·#21)는 [flag-matrix.md](flag-matrix.md) "존재하지 않거나 `--help`에 없는 플래그"가 정본이다.
 
 ---
 
@@ -397,12 +337,8 @@ echo "ls /tmp | head -2" | claude -p --permission-mode bypassPermissions
 ### #12/25. `--dangerously-skip-permissions`는 hooks를 호출하지만 결정을 반영하지 않음
 
 hooks 자체는 호출되지만 `bypassPermissions`에서는 allow/deny/block 결정이 passthrough로 무시된다
-(#26 참조). `--disable-hooks` 플래그는 v2.1.206 help에도 없다. hook runtime은 재검증 미수행
+(#26도 같은 관측). `--disable-hooks` 플래그는 v2.1.206 help에도 없다. hook runtime은 재검증 미수행
 (v2.1.202 기준 서술 유지).
-
-### #26. `bypassPermissions` 모드에서 hooks는 호출되지만 결정이 passthrough로 무시됨
-
-hooks 자체는 실행되지만, hooks의 allow/deny/block 결정이 결과에 반영되지 않는다. 이는 #12/25와 일관됨: `--dangerously-skip-permissions`(= `bypassPermissions`)는 permission prompt를 건너뛰고, hooks 결정도 무시한다.
 
 ### #27. 권한 모드 생략 시 hooks의 allow/deny/block 결정은 정상 반영됨
 
@@ -412,7 +348,7 @@ hook runtime은 재검증 미수행 (v2.1.202 기준 서술 유지).
 
 ### #33. `--permission-prompt-tool`로 MCP 도구에 퍼미션 처리 위임 가능
 
-비대화형 모드에서 인터랙티브 권한 프롬프트를 MCP 도구에 위임할 수 있다. 자체 퍼미션 UI가 있는 CI/CD 시스템에 유용. `--permission-prompt-tool`은 v2.1.206 help에 표시되지 않으며, hidden 동작은 재검증 미수행 (v2.1.202 기준 서술 유지).
+비대화형 모드에서 인터랙티브 권한 프롬프트를 MCP 도구에 위임할 수 있다. 자체 퍼미션 UI가 있는 CI/CD 시스템에 유용. `--permission-prompt-tool`은 독립 help 항목이 없고 `--permission-prompts`의 `host` 설명에 이름만 나온다 (재확인: 2026-12-05, v2.1.337 help). 위임 동작은 재검증 미수행 (v2.1.202 기준 서술 유지).
 
 ---
 
@@ -459,10 +395,6 @@ cat skill-content.md agent-instructions.md | claude -p --output-format text > re
 
 ⚠️ 이 동작은 Claude Code의 내부 플러그인 인덱싱 메커니즘에 의존하며, 향후 버전에서 변경될 수 있다. v2.1.81 실측 (v2.1.202 실제 `claude -p` 재검증 미수행, 서술 유지). 상세 우회 패턴: [patterns.md](patterns.md) 패턴 9 참조.
 
-### #35. `allowed-tools` 패턴 공백 의미 차이
-
-[#36](#36-allowed-tools-패턴에서-공백이-중요) 참조.
-
 ---
 
 ## hooks
@@ -487,22 +419,11 @@ cat skill-content.md agent-instructions.md | claude -p --output-format text > re
 
 ### #41. exit 0 / `subtype=success`여도 업무 성공이 아닐 수 있음
 
-collector가 exit 0과 success를 반환했지만 기대 산출물이 0개인 채 자기증식한 실전 사고가 있었다.
-무진척 pass도 5회 관측됐다. 다음을 모두 확인한다.
-
-1. exit 0
-2. result가 `subtype=success`, `is_error=false`
-3. 기대 파일 `test -s "$RESULT"`와 완료 표식
-4. 직전 pass 대비 진척 delta
-
-진척 없는 pass가 연속되면 circuit breaker로 중단한다. child가 같은 collector/fan-out을 다시
-생성하는 self-replicating orchestration은 금지한다. 관측 출처: 실전 재발 사례.
+정본: [SKILL.md "성공 계약"](../SKILL.md#성공-계약). 관측 출처: 실전 재발 사례.
 
 ### #42. shell pipeline이 원 exit와 JSON 채널을 가릴 수 있음
 
-JSON parser 앞 `2>&1`는 stderr를 stdout에 섞어 파싱을 깨뜨린다. `| head`, `| tail`, 뒤이은
-`; echo $?`는 Claude 원 exit를 가릴 수 있다. stdout, stderr, 업무 산출물을 분리하고
-`set -o pipefail`과 zsh `pipestatus`로 Claude exit를 즉시 보존한다. 관측 출처: 통제 smoke 2회.
+정본: [SKILL.md "셸 transport 계약"](../SKILL.md#셸-transport-계약). 관측 출처: 통제 smoke 2회.
 
 ### #37. Stop hooks → MCP 종료 → SessionEnd hooks 순서
 
@@ -591,7 +512,7 @@ echo "hostname 실행하고 결과만 보고해" | ssh minipc 'claude -p --dange
 
 ### #32. MiniPC sshd 180초 무응답 시 SSH 끊김
 
-MiniPC sshd 설정: `ClientAliveInterval=60`, `ClientAliveCountMax=3` → 180초 무응답 시 연결 해제. Mac client에 `ServerAliveInterval`이 미설정되어 있으므로, 장시간 `-p` 실행 시 SSH 연결이 끊길 수 있다.
+sshd keepalive 값의 정본은 `libraries/constants.nix`의 `ssh.clientAlive*`다. Mac client 쪽 `ServerAliveInterval`은 저장소가 설정하지 않으므로 장시간 `-p` 실행 시 SSH 연결이 끊길 수 있다.
 
 무출력 약 10분 뒤 정상 완료된 실측이 있다. 무출력만으로 중단, 프로세스 생존만으로 정상이라
 판정하지 않는다. outer timeout과 keepalive를 적용하고 완료 후 `test -s`로 기대 산출물을 검증한다.
@@ -607,25 +528,11 @@ ssh -o ServerAliveInterval=30 minipc 'echo "long prompt" | claude -p --dangerous
 
 ### #10. pipe chain 가능
 
-```bash
-echo "3+7의 결과만 숫자로" | claude -p | xargs -I{} sh -c 'echo "{}에 5를 곱한 결과만 숫자로" | claude -p'
-# 50 (10 * 5)
-```
+정본: [patterns.md](patterns.md) 패턴 6.
 
 ### #11. 동시 실행 가능 (같은 디렉토리)
 
-```bash
-echo "echo proc1" | claude -p --dangerously-skip-permissions --no-session-persistence &
-echo "echo proc2" | claude -p --dangerously-skip-permissions --no-session-persistence &
-wait
-# 두 프로세스 모두 정상 완료, 충돌 없음
-```
-
-`--no-session-persistence`로 세션 파일 충돌을 방지한다.
-
-### #34. 공식 명칭 변경: "headless mode" → "Agent SDK"
-
-공식 문서가 `headless mode`에서 `Agent SDK`로 명칭을 변경했다. CLI(`-p`/`--print`)는 Agent SDK의 하위 사용 방식이며, Python/TS SDK도 Agent SDK에 포함된다. CLI 인터페이스 자체는 동일.
+정본: [patterns.md](patterns.md) 패턴 7, 검증 스크립트는 [harness-testing.md](harness-testing.md) T8.
 
 ### #31. `CLAUDE_CODE_MAX_RETRIES` 환경변수로 API 재시도 횟수 제어
 
@@ -642,29 +549,9 @@ Bash tool은 zsh에서 실행된다 — bash 전용 문법 금지의 SoT는 repo
 - Bash tool 셸은 bare glob qualifier·extended glob이 꺼진 상태로 시작한다 — `*(N)` 같은
   qualifier는 무효이고 매칭 실패가 명령행 전체를 abort시킬 수 있다. 파일 순회는
   `find ... -maxdepth 1 -exec` 또는 리터럴 경로로 대체한다.
-- 셸 옵션 의존 문법의 실측은 `zsh -fc`가 아니라 Bash tool 자체 1회 호출로 한다 —
-  `zsh -f`는 옵션 상태가 달라 잘못된 확신을 준다.
+- glob qualifier처럼 셸 옵션에 따라 결과가 갈리는 문법만은 `zsh -fc`가 아니라 Bash tool 자체 1회
+  호출로 실측한다 — `zsh -f`는 `bareglobqual`이 켜진 기본 옵션으로 시작해 Bash tool 셸
+  (`nobareglobqual`)과 결과가 다르다 (재확인: 2026-12-05, v2.1.337 — 양쪽에서 `[[ -o bareglobqual ]]`
+  비교). 옵션과 무관한 bash 전용 치환(`${!var}` 등)은 CLAUDE.md대로 `zsh -fc`로 실측한다.
 - 바이너리 실경로 확인은 `type -a <bin>` 또는 `zsh -fc 'whence -a <bin>'`로 한다 —
   셸 함수/alias가 가로채는 경우를 함께 노출한다.
-
----
-
-## 버전별 변천 (재인용 함정)
-
-과거 세션 로그·문서를 복사할 때 버전 경계를 확인한다. 본문 항목은 현재 계약만 서술하고,
-이력은 이 표가 정본이다 (출처: 공식 CHANGELOG 원문 라인 대조, 2026-08-15):
-
-| 표면 | 변천 | 현재 (2.1.233) |
-|---|---|---|
-| skip-permissions carve-out | ≥2.1.126 존재 (safety net) → 2.1.208 `$(...)`/백틱/`<(...)` 난독화 형태까지 확대 | 5갈래 (#43) |
-| `< file` 입력 리다이렉트 검사 | 2.1.232 도입 → 2.1.233 revert ("a narrower version will return") | 미검사 — 진동 표면 (#44) |
-| allow 규칙 `dir/**` 매칭 | any-depth (버그) → 2.1.214 `<cwd>/dir` 한정 (deny·ask는 any-depth 유지) | cwd 한정 (#45) |
-| subagent 세션 캡 | 2.1.212 도입 (기본 200, env 오버라이드) → 2.1.224 제거 — `CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION`은 설정해도 무효 (문자열만 잔존) | 없음 (동시성·depth 캡만, patterns.md 오케스트레이션 절) |
-| subagent 중첩 depth | 2.1.217 중첩 금지(=1) → 2.1.219 기본 3 (원격 flag 폴백값) | 폴백 3 — 고정 상수 아님 |
-
-## 참고
-
-- 문서 기준선(일괄 확인): 2026-07-10 / Claude Code v2.1.206
-- 부분 재실측: 2026-08-15 / v2.1.233 — 개별 항목의 `재확인:` 스탬프가 이 기준선보다 우선한다. 기준선을 통째로 올리려면 전 항목 재확인이 필요하므로, 재실측한 항목만 개별 스탬프로 갱신한다.
-- 확인 범위: 문서 메타데이터/핵심 항목 기준이며, 각 항목의 재검증 상태는 본문 주석(예: "재검증 미수행")을 따른다.
-- 재검증: `claude --version && claude --help && claude -p --help` 출력과 비교 후, 변경된 항목이 있으면 갱신한다. 런타임 관측 항목은 `echo "ok" | claude -p --model haiku --output-format json`으로 확인한다.

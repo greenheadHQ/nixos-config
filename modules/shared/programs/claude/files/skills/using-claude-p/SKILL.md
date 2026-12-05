@@ -194,20 +194,7 @@ ssh minipc 'zsh -li -c "c -p \"...\""'  # → unmatched quote
 ## Harness 셀프테스트 요약
 
 `--output-format json`의 init 이벤트로 harness 구성요소를 자동 검증한다.
-
-| 테스트 | 목적 | 비용 |
-|--------|------|------|
-| T1 | init 인벤토리 (skills/tools/MCP/plugins 수) | ~$0.07 |
-| T2a | 스킬 등록 spot check | ~$0 (T1 재사용) |
-| T3 | hooks 파일 존재/실행 가능 여부 | $0 |
-| T4 | MCP 서버 init 등록 확인 | ~$0 (T1 재사용) |
-| T5 | 권한 모델 (차단/허용) | ~$0.14 |
-| T6 | SSH 크로스머신 실행 | ~$0.07 |
-| T7 | 세션 체이닝 (`--resume`) | ~$0.14 |
-| T8 | 동시 실행 안정성 | ~$0.14 |
-
-상세 코드 및 판정 로직: [references/harness-testing.md](references/harness-testing.md)
-비용 수치는 재검증 미수행 (v2.1.202 기준 서술 유지).
+T1~T8의 목적·비용·실행 조건·코드·판정 로직: [references/harness-testing.md](references/harness-testing.md)
 
 ## 하지 말아야 할 패턴
 
