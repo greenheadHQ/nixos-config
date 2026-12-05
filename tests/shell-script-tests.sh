@@ -739,6 +739,8 @@ if codex_config_tomlkit_available; then
   run_test "codex-config merge_template_into unit" test_codex_config_merge_template_into_unit
   run_test "codex-config collect_drift unit" test_codex_config_collect_drift_unit
   run_test "codex-config repair semantic parse lazy unit" test_codex_config_repair_semantic_parse_is_lazy_unit
+  run_test "codex-config sync rebuilds a root when tomlkit loses data" test_codex_config_sync_rebuilds_root_when_tomlkit_loses_data
+  run_test "codex-config sync refuses to write on unrecoverable loss" test_codex_config_sync_refuses_write_on_unrecoverable_loss
 else
   echo "SKIP: codex-config fixtures require tomlkit; run 'bash scripts/ai/test-runtime-profile.sh run \"$REPO_ROOT\" -- bash tests/run-shell-script-tests.sh'" >&2
 fi

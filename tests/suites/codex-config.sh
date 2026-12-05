@@ -174,6 +174,65 @@ PY
   assert_contains "$output" "DRIFT_OK"
 }
 
+# sync는 tomlkit의 서식 보존 결과를 쓰기 전에 표준 라이브러리 parser로 다시 읽어, 같은 merge를
+# 일반 dict에 적용한 기대값과 의미가 같은지 확인한다. 두 테스트는 tomlkit의 특정 버전 동작에
+# 기대지 않도록 직렬화 단계에 손실을 주입해, 복구 경로와 거부 경로를 각각 고정한다.
+_codex_config_inject_dumps_loss() {
+  # $1 = loss mode(once|always), $2 = template, $3 = target. stdout: exit code와 로그.
+  python3 - "$CODEX_CONFIG_SCRIPT" "$1" "$2" "$3" <<'PY' 2>&1
+import importlib.util, sys, types
+spec = importlib.util.spec_from_file_location("sync_codex_config", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+mode, template, target = sys.argv[2], sys.argv[3], sys.argv[4]
+real = m.tomlkit
+calls = {"n": 0}
+def lossy_dumps(doc):
+    calls["n"] += 1
+    text = real.dumps(doc)
+    if mode == "always" or calls["n"] == 1:
+        # 사용자 소유 테이블 하나가 직렬화에서 사라지는 tomlkit 쪽 손실을 흉내 낸다.
+        text = text.replace('[mcp_servers.user]\ncommand = "/tmp/user-mcp.sh"\n', "")
+    return text
+m.tomlkit = types.SimpleNamespace(**{k: getattr(real, k) for k in dir(real) if not k.startswith("__")})
+m.tomlkit.dumps = lossy_dumps
+try:
+    rc = m.cmd_sync(m.Path(template), m.Path(target), [])
+except SystemExit as e:
+    rc = e.code
+print(f"RC={rc}")
+PY
+}
+
+test_codex_config_sync_rebuilds_root_when_tomlkit_loses_data() {
+  local sandbox output
+  sandbox=$(new_sandbox)
+  printf '%s\n' 'model = "gpt-5.5"' > "$sandbox/template.toml"
+  printf '%s\n' 'model = "old"' '' '[mcp_servers.user]' 'command = "/tmp/user-mcp.sh"' > "$sandbox/target.toml"
+  chmod 600 "$sandbox/target.toml"
+  output=$(_codex_config_inject_dumps_loss once "$sandbox/template.toml" "$sandbox/target.toml")
+  assert_contains "$output" "RC=0"
+  assert_contains "$output" "rebuilt mcp_servers"
+  python3 - "$sandbox/target.toml" <<'PY' || fail "rebuilt sync result must keep the user-owned table and apply the template"
+import sys, tomllib
+data = tomllib.load(open(sys.argv[1], "rb"))
+assert data == {"model": "gpt-5.5", "mcp_servers": {"user": {"command": "/tmp/user-mcp.sh"}}}, data
+PY
+}
+
+test_codex_config_sync_refuses_write_on_unrecoverable_loss() {
+  local sandbox output before
+  sandbox=$(new_sandbox)
+  printf '%s\n' 'model = "gpt-5.5"' > "$sandbox/template.toml"
+  printf '%s\n' 'model = "old"' '' '[mcp_servers.user]' 'command = "/tmp/user-mcp.sh"' > "$sandbox/target.toml"
+  chmod 600 "$sandbox/target.toml"
+  before=$(shasum -a 256 "$sandbox/target.toml")
+  output=$(_codex_config_inject_dumps_loss always "$sandbox/template.toml" "$sandbox/target.toml")
+  assert_not_contains "$output" "RC=0"
+  assert_contains "$output" "refusing to write"
+  [[ "$(shasum -a 256 "$sandbox/target.toml")" == "$before" ]] \
+    || fail "target must stay byte-identical when the semantic check fails"
+}
+
 test_codex_config_repair_semantic_parse_is_lazy_unit() {
   # tomllib semantic fallback은 tomlkit이 hooks 루트 접근에 실패하는 rare path에서만
   # 사용한다. 정상 target에서는 activation/check마다 이중 parse를 하지 않는다.
