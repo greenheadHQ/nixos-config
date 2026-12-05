@@ -8,6 +8,13 @@
 #   파일 읽기는 Python `Path.read_text(encoding="utf-8-sig")` 의 universal newlines 동작에 의존하므로
 #   `\r\n` 입력도 `\n` 으로 정규화되어 동일 regex 가 CRLF 파일을 정상 검출한다.
 #
+# - 인자 치환 토큰 (`$ARGUMENTS`): SKILL.md 본문 어디에도 0 건이어야 함. 치환은 코드 블록 안에서도
+#   일어나므로 보호 컨텍스트와 무관하게 검사한다. 긴 인자가 본문을 파괴하므로 인자 수신은 서두의
+#   자연어 선언 한 곳으로 한정한다.
+# - 깨진 상대 링크: 0 건이어야 함 (코드 블록 / inline code 외). `[text](path)`의 path가 URL·앵커가
+#   아니면 그 문서 기준 상대 경로에 파일이나 디렉터리가 있어야 한다. 대상이 마크다운 문서이고
+#   `#anchor`가 붙어 있으면 그 문서에 GitHub 방식 slug가 같은 헤딩이 있어야 한다.
+#
 # 보존 대상 (변경 없음):
 # - 코드 블록 (` ``` ... ``` `) 안 모든 syntax.
 # - inline code (`` `X` ``) 안 모든 syntax. CommonMark escaped backtick (`` \` ``) 은 inline code
@@ -316,6 +323,81 @@ def count_excessive_empty_outside(text):
     return count, locations
 
 
+ARGUMENT_TOKEN_RE = re.compile(r'\$ARGUMENTS\b')
+LINK_RE = re.compile(r'(?<!\!)\[[^\]\n]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"\n]*")?\s*\)')
+URL_SCHEME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9+.-]*:')
+
+
+def argument_tokens(rel, text):
+    """SKILL.md 의 인자 치환 토큰 위치. references 등 다른 문서는 치환 대상이 아니라 제외한다."""
+    if Path(rel).name != "SKILL.md":
+        return []
+    return [(text[:m.start()].count('\n') + 1, m.group()) for m in ARGUMENT_TOKEN_RE.finditer(text)]
+
+
+HEADING_RE = re.compile(r'(?m)^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$')
+
+
+def heading_slugs(text):
+    """GitHub 방식 헤딩 slug 집합. 코드 블록 안의 `#` 줄은 헤딩이 아니다."""
+    fence_spans = tokenize_fences(text)
+    starts = [s for s, e in fence_spans]
+    slugs = set()
+    seen = {}
+    for m in HEADING_RE.finditer(text):
+        if _in_span(m.start(), fence_spans, starts):
+            continue
+        title = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', m.group(1))
+        slug = re.sub(r'[^\w\- ]', '', title.strip().lower()).replace(' ', '-')
+        n = seen.get(slug, 0)
+        seen[slug] = n + 1
+        slugs.add(slug if n == 0 else f"{slug}-{n}")
+    return slugs
+
+
+def broken_relative_links(doc_path, text):
+    """보호 컨텍스트 밖 마크다운 링크 중 대상 파일이나 대상 헤딩이 없는 것의 목록."""
+    spans = protected_spans(text)
+    starts = [s for s, e in spans]
+    broken = []
+    slug_cache = {}
+
+    def slugs_of(path, own_text=None):
+        key = str(path)
+        if key not in slug_cache:
+            try:
+                body = own_text if own_text is not None else normalize_newlines(path.read_text(encoding="utf-8-sig"))
+            except (OSError, UnicodeDecodeError):
+                body = None
+            slug_cache[key] = heading_slugs(body) if body is not None else None
+        return slug_cache[key]
+
+    for m in LINK_RE.finditer(text):
+        if _in_span(m.start(), spans, starts):
+            continue
+        target = m.group(1)
+        if target.startswith('/') or URL_SCHEME_RE.match(target):
+            continue
+        path_part, _, anchor = target.partition('#')
+        path_part = path_part.split('?', 1)[0]
+        lineno = text[:m.start()].count('\n') + 1
+        if path_part:
+            dest = doc_path.parent / path_part
+            if not dest.exists():
+                broken.append((lineno, target))
+                continue
+            if not anchor or not dest.is_file() or dest.suffix != ".md":
+                continue
+            slugs = slugs_of(dest)
+        else:
+            if not anchor:
+                continue
+            slugs = slugs_of(doc_path, own_text=text)
+        if slugs is not None and anchor.lower() not in slugs:
+            broken.append((lineno, target))
+    return broken
+
+
 def iter_worktree_markdown_files(root):
     """Walk markdown files, following symlinked skill directories without looping."""
     files = []
@@ -469,6 +551,9 @@ else:
 total_bold = 0
 total_empty = 0
 total_description_fail = 0
+total_argument_tokens = 0
+total_broken_links = 0
+doc_root = base if mode == "worktree" else repo_root
 description_total_chars = 0
 description_max_name = ""
 description_max_chars = 0
@@ -493,6 +578,20 @@ for rel, text in md_items:
                 f"[WARN] {rel}: description {desc_len}자 "
                 f"(warn {description_warn_chars}자, fail > {description_fail_chars}자)"
             )
+    atoks = argument_tokens(rel, text)
+    blinks = broken_relative_links(doc_root / rel, text)
+    if atoks:
+        has_failures = True
+        total_argument_tokens += len(atoks)
+        print(f"[FAIL] {rel}: 인자 치환 토큰 {len(atoks)} 건 (인자 수신은 서두의 자연어 선언 한 곳으로 한정)")
+        for ln, tok in atoks[:5]:
+            print(f"        L{ln}: {tok}")
+    if blinks:
+        has_failures = True
+        total_broken_links += len(blinks)
+        print(f"[FAIL] {rel}: 깨진 상대 링크 {len(blinks)} 건")
+        for ln, target in blinks[:5]:
+            print(f"        L{ln}: {target}")
     if bc > 0 or ec > 0 or dc > 0:
         has_failures = True
         if bc > 0:
@@ -514,7 +613,8 @@ for rel, text in md_items:
 if has_failures:
     print(
         f"\n[FAIL] TOTAL bold={total_bold}, excessive_empty={total_empty}, "
-        f"description={total_description_fail}"
+        f"description={total_description_fail}, argument_tokens={total_argument_tokens}, "
+        f"broken_links={total_broken_links}"
     )
     sys.exit(1)
 

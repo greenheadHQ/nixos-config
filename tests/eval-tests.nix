@@ -679,6 +679,79 @@ let
     }
   ];
 
+  # Neovim 설정의 정본은 ~/.config/nvim 심볼릭 링크(files/nvim)다. HM이 그 아래 파일을 만들면 링크와
+  # 충돌하므로 plugins·extraConfig는 비우고, initLua에는 HM이 provider를 끄려고 스스로 넣는 문장만
+  # 남아야 한다. HM이 이 문장 형식을 바꾸면 여기서 먼저 깨져 재검토를 강제한다.
+  neovimInitLuaIsProviderOnly =
+    text:
+    builtins.all (
+      stmt: builtins.match "[[:space:]]*(vim\\.g\\.loaded_[a-z0-9]+_provider=0)?[[:space:]]*" stmt != null
+    ) (builtins.filter builtins.isString (builtins.split "[;\n]" text));
+  neovimPackageNames = hm: map nixpkgsLib.getName hm.programs.neovim.extraPackages;
+  isCCompilerPackageName = name: builtins.match "(gcc|clang|llvm).*" name != null;
+  neovimContractTests = label: guard: hm: isLinux: [
+    {
+      name = "Test NV1 ${label}: programs.neovim의 plugins·extraConfig가 비고 initLua는 HM provider 비활성 문장뿐이어야 함 (files/nvim 심볼릭 링크와 충돌 방지)";
+      cond =
+        guard
+        && hm.programs.neovim.plugins == [ ]
+        && hm.programs.neovim.extraConfig == ""
+        && neovimInitLuaIsProviderOnly hm.programs.neovim.initLua;
+    }
+    {
+      # Linux 쪽 gcc 존재도 함께 요구해 C 컴파일러 판정이 실제 패키지 이름에 매치함을 보장한다.
+      name = "Test NV2 ${label}: neovim extraPackages의 C 컴파일러는 Linux에만 있고(macOS는 LLVM 소스 빌드 유발) marksman 대신 markdown-oxide를 써야 함";
+      cond =
+        guard
+        && (
+          let
+            names = neovimPackageNames hm;
+            hasCCompiler = builtins.any isCCompilerPackageName names;
+          in
+          (if isLinux then hasCCompiler else !hasCCompiler)
+          && !builtins.elem "marksman" names
+          && builtins.elem "markdown-oxide" names
+        );
+    }
+  ];
+
+  # delta 기본 섹션([delta])의 값은 feature·DELTA_FEATURES·CLI로 끌 수 없다. side-by-side·navigate를
+  # interactive feature에 두어야 lazygit과 비대화형 셸이 DELTA_FEATURES를 비워 끌 수 있다.
+  # `DELTA_FEATURES=+`는 feature를 리셋하지 못하므로 빈 값 뒤 공백까지 확인한다.
+  deltaContractTests = label: guard: hm: [
+    {
+      name = "Test GD1 ${label}: delta 기본 섹션에 side-by-side·navigate가 없고 features=interactive로 위임하며, git 통합이 켜지고 lazygit은 DELTA_FEATURES를 비워 호출해야 함";
+      cond =
+        guard
+        && hm.programs.delta.enableGitIntegration
+        && (
+          let
+            base = hm.programs.git.iniContent.delta;
+            interactive = hm.programs.git.iniContent."delta \"interactive\"";
+            deltaRenderers = builtins.filter (
+              renderer: nixpkgsLib.hasInfix "delta" renderer.command
+            ) hm.programs.lazygit.settings.git.diffRenderers;
+          in
+          base.features == "interactive"
+          && !(base ? "side-by-side")
+          && !(base ? navigate)
+          && interactive."side-by-side" == true
+          && interactive.navigate == true
+          && deltaRenderers != [ ]
+          && builtins.all (
+            renderer: nixpkgsLib.hasInfix "DELTA_FEATURES= delta" renderer.command
+          ) deltaRenderers
+        );
+    }
+  ];
+
+  # macOS sshd 보안 drop-in의 비주석 지시어 줄. sshd는 같은 키의 첫 줄만 쓰므로 키별로 한 줄을 요구한다.
+  darwinSshdDirectiveLines =
+    cfg: key:
+    builtins.filter (line: builtins.match "[[:space:]]*${key}([[:space:]].*)?" line != null) (
+      splitLines cfg.environment.etc."ssh/sshd_config.d/200-security.conf".text
+    );
+
   darwinIntentTests = builtins.concatLists (
     map (
       hostName:
@@ -1122,9 +1195,78 @@ let
             && builtins.any (pkg: nixpkgsLib.getName pkg == "onepassword-shortcuts") hm.home.packages
             && !(hm.home.file ? ${constants.onePassword.settingsMacRelPath});
         }
+        {
+          name = "Test D40 ${hostName}: macOS sshd는 비밀번호 인증과 root 로그인을 각각 한 줄의 no로 꺼야 함 (공개키만 허용)";
+          cond =
+            hasHost
+            && darwinSshdDirectiveLines cfg "PasswordAuthentication" == [ "PasswordAuthentication no" ]
+            && darwinSshdDirectiveLines cfg "PermitRootLogin" == [ "PermitRootLogin no" ];
+        }
+        {
+          name = "Test D41 ${hostName}: CustomUserPreferences에 com.apple.symbolichotkeys가 없어야 함 (dict 전체 교체로 기존 단축키 삭제 — postActivation -dict-add로만 관리)";
+          cond = hasHost && !(cfg.system.defaults.CustomUserPreferences ? "com.apple.symbolichotkeys");
+        }
+        {
+          # launchd 모듈이 채우는 null 필드는 plist에서 생략되므로 걸러서 비교한다.
+          name = "Test D42 ${hostName}: agenix launchd agent의 KeepAlive는 SuccessfulExit=false 하나만 남아야 함 (upstream Crashed=false는 정상 종료마다 재스폰)";
+          cond =
+            hasHost
+            && hm.launchd.agents.activate-agenix.enable
+            &&
+              nixpkgsLib.filterAttrs (_: value: value != null) hm.launchd.agents.activate-agenix.config.KeepAlive
+              == {
+                SuccessfulExit = false;
+              };
+        }
+        {
+          # ControlMaster no만으로는 기존 master 소켓 재사용을 막지 못하므로 ControlPath none도 본다.
+          name = "Test D43 ${hostName}: minipc-codex Match 블록은 무인 표식으로만 선택되고 CODEX_CI에 의존하지 않으며, agent·대화형 master 없이 BatchMode로 접속해야 함";
+          cond =
+            hasHost
+            && (
+              let
+                sshSettings = hm.programs.ssh.settings;
+                # 키가 빠지면 "" 기본값이 기대값과 달라 이름 있는 실패로 끝난다.
+                option = key: sshSettings."minipc-codex".data.${key} or "";
+                header = option "header";
+              in
+              if isPersonalHost then
+                (sshSettings ? "minipc-codex")
+                && nixpkgsLib.hasPrefix "Match " header
+                && nixpkgsLib.hasInfix "NIXOS_CONFIG_HEADLESS_SSH" header
+                && nixpkgsLib.hasInfix "CODEX_PROGRAMMATIC" header
+                && !nixpkgsLib.hasInfix "CODEX_CI" header
+                && option "IdentityAgent" == "none"
+                && option "BatchMode" == "yes"
+                && option "ControlMaster" == "no"
+                && option "ControlPath" == "none"
+              else
+                true
+            );
+        }
+        {
+          # enableUpdateCheck·enableExtensionUpdateCheck도 HM이 settings.json을 생성하게 만든다.
+          name = "Test D44 ${hostName}: VSCode는 확장 디렉터리를 불변으로 두고 HM userSettings·keybindings·update check 옵션을 쓰지 않아야 함 (settings/keybindings는 mkOutOfStoreSymlink 정본)";
+          cond =
+            hasHost
+            && (
+              let
+                vscode = hm.programs.vscode;
+                profile = vscode.profiles.default;
+              in
+              vscode.enable
+              && vscode.mutableExtensionsDir == false
+              && profile.userSettings == { }
+              && profile.keybindings == [ ]
+              && profile.enableUpdateCheck == null
+              && profile.enableExtensionUpdateCheck == null
+            );
+        }
       ]
       ++ tmuxVanillaTests hostName hasHost hm
       ++ wtRetirementTests hostName hasHost hm
+      ++ neovimContractTests hostName hasHost hm false
+      ++ deltaContractTests hostName hasHost hm
     ) expectedDarwinHosts
   );
 
@@ -1441,6 +1583,80 @@ let
     pjTemplate.serviceConfig.TimeoutStartSec == "8h" && pjSync.serviceConfig.TimeoutStartSec == "5min";
   pjLingerOn = nixosCfg.users.users.${constants.username or "greenhead"}.linger or false;
 
+  # systemd 서비스 전체(시스템·사용자)를 serviceConfig 오배치 기준으로 훑는다.
+  nixosServiceSets = [
+    nixosCfg.systemd.services
+    nixosCfg.systemd.user.services
+  ];
+  servicesMatching =
+    pred:
+    builtins.concatMap (
+      services: builtins.filter (name: pred services.${name}) (builtins.attrNames services)
+    ) nixosServiceSets;
+
+  # [Unit] 섹션 전용 키. serviceConfig에 넣으면 [Service]로 생성되어 systemd가 "Unknown key"로
+  # 버리므로 조건·의존성이 조용히 사라진다. StartLimit*는 [Service] 호환 키가 남아 있어 제외한다.
+  isSystemdUnitOnlyKey =
+    key:
+    nixpkgsLib.hasPrefix "Condition" key
+    || nixpkgsLib.hasPrefix "Assert" key
+    || builtins.elem key [
+      "Description"
+      "Documentation"
+      "Wants"
+      "Requires"
+      "Requisite"
+      "BindsTo"
+      "PartOf"
+      "Upholds"
+      "Conflicts"
+      "Before"
+      "After"
+      "OnFailure"
+      "OnSuccess"
+      "RequiresMountsFor"
+      "WantsMountsFor"
+      "DefaultDependencies"
+    ];
+  servicesMisplacingUnitKeys = servicesMatching (
+    svc: builtins.any isSystemdUnitOnlyKey (builtins.attrNames svc.serviceConfig)
+  );
+
+  # serviceConfig.Environment 값은 그대로 Environment= 줄이 되어 systemd가 따옴표 밖 공백에서 할당을
+  # 쪼갠다. 따옴표 구간을 지운 나머지에 공백이 있으면 위반이다 (environment attrset은 NixOS가 감싼다).
+  hasUnquotedWhitespace =
+    value:
+    let
+      unquoted = builtins.concatStringsSep "" (
+        builtins.filter builtins.isString (builtins.split "\"[^\"]*\"|'[^']*'" (toString value))
+      );
+    in
+    builtins.length (builtins.split "[[:space:]]" unquoted) > 1;
+  servicesSplittingEnvironment = servicesMatching (
+    svc: builtins.any hasUnquotedWhitespace (nixpkgsLib.toList (svc.serviceConfig.Environment or [ ]))
+  );
+
+  # podman --memory 값(단위 없음=바이트)을 MiB로 환산한다.
+  meiliMemoryLimitMatches = builtins.filter (match: match != null) (
+    map (builtins.match "--memory=([0-9]+)([bkmgBKMG]?)") containers.karakeep-meilisearch.extraOptions
+  );
+  podmanMemoryMiB =
+    match:
+    let
+      amount = builtins.fromJSON (builtins.elemAt match 0);
+      unit = nixpkgsLib.toLower (builtins.elemAt match 1);
+    in
+    if unit == "g" then
+      amount * 1024
+    else if unit == "m" then
+      amount
+    else if unit == "k" then
+      amount / 1024
+    else
+      amount / 1048576;
+
+  diskoDiskDevices = map (disk: disk.device) (builtins.attrValues nixosCfg.disko.devices.disk);
+
   # assert 헬퍼: 메시지와 함께 assertion
   check =
     msg: cond: rest:
@@ -1703,6 +1919,10 @@ let
       cond = !(nixosCfg.security.wrappers ? utempter);
     }
     {
+      name = "Test 5g: NixOS wheel 그룹 sudo가 비밀번호를 요구하지 않아야 함 (TTY 없는 비대화형 SSH·nrs가 sudo를 실행)";
+      cond = nixosCfg.security.sudo.wheelNeedsPassword == false;
+    }
+    {
       name = "Test 6a: networking.firewall.enable이 true이어야 함";
       cond = fw.enable;
     }
@@ -1803,6 +2023,38 @@ let
           builtins.match ".*autoload -U compinit && compinit.*" (
             builtins.replaceStrings [ "\n" ] [ " " ] hmZsh.completionInit
           ) != null;
+    }
+    {
+      name = "Test DK1: disko 포맷 대상 디스크는 NVMe 장치 하나뿐이어야 함 — 미디어 HDD는 disko 밖에서 보존 (현재: [${builtins.concatStringsSep ", " diskoDiskDevices}])";
+      cond =
+        builtins.length diskoDiskDevices == 1
+        && builtins.match "/dev/nvme[0-9]+n[0-9]+" (builtins.head diskoDiskDevices) != null;
+    }
+    {
+      name = "Test SD1: systemd serviceConfig에 Condition*·Assert*·의존성 같은 [Unit] 전용 키가 없어야 함 — [Service]로 생성되어 무시됨 (위반: [${builtins.concatStringsSep ", " servicesMisplacingUnitKeys}])";
+      cond = servicesMisplacingUnitKeys == [ ];
+    }
+    {
+      name = "Test SD2: systemd serviceConfig.Environment 값에 따옴표 밖 공백이 없어야 함 — 공백에서 할당이 쪼개지므로 environment attrset 사용 (위반: [${builtins.concatStringsSep ", " servicesSplittingEnvironment}])";
+      cond = servicesSplittingEnvironment == [ ];
+    }
+    {
+      name = "Test KM1: Karakeep Meilisearch 메모리 한도는 --memory 하나로 1g(1GiB) 이상이어야 함 — 512MB에서 OOM 재시작 루프로 Karakeep 502";
+      cond =
+        builtins.length meiliMemoryLimitMatches == 1
+        && podmanMemoryMiB (builtins.head meiliMemoryLimitMatches) >= 1024;
+    }
+    {
+      name = "Test IM1: Immich ML 이미지는 접미사 없는 고정 버전 태그(CPU 빌드)여야 함 — OpenVINO 빌드는 OOM (현재: ${containers.immich-ml.image})";
+      cond =
+        builtins.match "ghcr\\.io/immich-app/immich-machine-learning:v[0-9]+\\.[0-9]+\\.[0-9]+" containers.immich-ml.image
+        != null;
+    }
+    {
+      name = "Test MS1: NixOS mise는 MISE_ALL_COMPILE·MISE_NODE_COMPILE을 \"0\"으로 고정해야 함 — 소스 빌드 대신 사전 빌드 바이너리 사용";
+      cond =
+        nixosHm.home.sessionVariables.MISE_ALL_COMPILE == "0"
+        && nixosHm.home.sessionVariables.MISE_NODE_COMPILE == "0";
     }
   ]
   ++ [
@@ -2394,6 +2646,8 @@ let
   ]
   ++ tmuxVanillaTests "greenhead-minipc" true nixosHm
   ++ wtRetirementTests "greenhead-minipc" true nixosHm
+  ++ neovimContractTests "greenhead-minipc" true nixosHm true
+  ++ deltaContractTests "greenhead-minipc" true nixosHm
   ++ darwinIntentTests
   ++ [
     {
