@@ -13,54 +13,6 @@ Claude Code v2.1.139 부터 hook/statusline 자식 프로세스에서 controllin
 export CLAUDE_STATUSLINE_COLUMNS=200
 ```
 
-위 변수에 유효한 값을 설정하면 다른 감지 경로보다 우선 적용된다. 값은 **raw 터미널 cols**이며,
-statusline.sh 가 아래 임계값 매트릭스의 구간별 보정을 적용한다.
-
-이전 이름인 `STATUSLINE_COLS`는 지원하지 않는다. 기존 설정은 `CLAUDE_STATUSLINE_COLUMNS`로
-바꾼다.
-
-### 폭 감지 우선순위 (5단계 chain)
-
-statusline.sh 는 아래 순서로 폭을 결정한다. 한 단계가 양수 값을 반환하면 즉시 그
-값을 사용한다.
-
-| 단계 | 출처 | 비고 |
-|------|------|------|
-| 1 | `CLAUDE_STATUSLINE_COLUMNS` env | 사용자 명시 override, 항상 우선 |
-| 2 | stdin `terminal.columns` | Claude Code v2.1.141+ 가 stdin JSON으로 전달 (채택 완료) |
-| 3 | `COLUMNS` env | v2.1.153+ Claude Code가 export (그 이전에는 interactive parent shell이 export한 경우만 hit) |
-| 4 | `stty size </dev/tty` | pre-2.1.139 compatibility branch. v2.1.139+ 에서는 항상 실패 |
-| 5 | 정적 기본값 `140` | 모든 동적 감지 실패 시 fallback. EFF_COLS=100 → detail=4 |
-
-### 임계값 매트릭스
-
-rate_limits progressive disclosure (`statusline.sh` 의 `WIDTH_DETAIL` 임계값):
-
-| EFF_COLS 범위 | rate_limits 표시 |
-|---------------|------------------|
-| ≥88 | bar + pct + window + → remaining + reset_date (detail=4) |
-| 58-87 | bar + pct + window + → remaining (detail=3) |
-| 40-57 | bar + pct + window (detail=2) |
-| <40 | pct + window (detail=1) |
-
-raw COLS 입력값과 EFF_COLS 사이는 piecewise 보정이다:
-
-| raw COLS | EFF_COLS |
-|----------|----------|
-| < 80 | EFF_COLS = COLS (보정 없음) |
-| ≥ 80 | EFF_COLS = COLS - 40 |
-
-자주 쓰는 raw 값과 변환 결과:
-
-| raw COLS | EFF_COLS | rate_limits detail |
-|----------|----------|-------------------|
-| 50 | 50 | detail=2 |
-| 80 | 40 | detail=2 |
-| 100 | 60 | detail=3 |
-| 128 | 88 | detail=4 |
-| 140 (default) | 100 | detail=4 |
-| 200 | 160 | detail=4 |
-
 ### 권장 설정
 
 | 환경 | 권장값 |
@@ -69,18 +21,3 @@ raw COLS 입력값과 EFF_COLS 사이는 piecewise 보정이다:
 | 일반 desktop terminal (~120-150 cols) | 그 값 그대로 |
 | split pane (~80 cols, 비-SSH) | 80 (또는 unset → default 140 — wrap 위험 감수) |
 | 좁은 ssh 세션 (~80 cols 이상) | unset → default 140 (SSH 분기에서 rate_limits gauge 가 vertical bracket `▏…▕` 으로 3-cell 압축되어 한 줄 wrap 위험 낮음). 실제 폭이 80 cols 미만이면 명시 override 권장. |
-
-### 잘못된 값 처리
-
-비숫자, 음수, 0, **leading-zero 값 (`070`, `0140` 등)**, 5자리 이상 (10000+) 입력은
-모두 invalid 로 간주하고 다음 fallback 단계로 fallthrough 한다.
-
-leading-zero 차단 사유: bash 산술 (`$((COLS - 40))`) 이 `0NNN` 형식을 octal 로
-해석한다 (`0140` → 96). canonical decimal 만 허용해 호출부 정수 연산 오염을
-방지한다. 폭으로 `70` 을 명시하려면 leading-zero 없이 `70` 으로 입력하라.
-
-## 레퍼런스
-
-- nixos-config issue #734 — v2.1.139 폭 측정 회귀 분석 및 fix.
-- [anthropics/claude-code#22115](https://github.com/anthropics/claude-code/issues/22115) — statusLine columns 전달 요청. v2.1.141+ 에서 채택되어 위 표의 슬롯 2로 소비 중.
-- [Claude Code statusLine docs](https://code.claude.com/docs/en/statusline) — Available data 표 (`terminal.columns` 포함).

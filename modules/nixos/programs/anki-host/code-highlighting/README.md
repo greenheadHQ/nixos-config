@@ -21,10 +21,10 @@ media workflow. The leading underscore prevents unused-media cleanup from
 removing template assets; it does not prove that another device has synced them.
 The license file accompanies the JavaScript. No CDN or runtime download is used.
 
-The bundle exposes only `window.AnkiSyntaxHighlightLibraryV1` with `version`,
-`getLanguage(name)`, and `highlight(code, options)`. It neither reads nor replaces
-the legacy `window.hljs`. Explicit language labels are required by the renderer;
-internal HTTP body auto-detection is disabled too. JSX/TSX and HTML use the XML
+`library.test.mjs` pins the exposed `window.AnkiSyntaxHighlightLibraryV1` API,
+coexistence with the legacy `window.hljs` and HTTP-body handling;
+`tests/anki-web/code-highlighting.test.mjs` pins the renderer's explicit-language
+requirement. JSX/TSX and HTML use the XML
 grammar, with embedded CSS/JavaScript supported. Optional GraphQL/Ruby embedded
 fragments are plain text because those grammars are outside the supported set.
 

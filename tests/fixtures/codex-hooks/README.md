@@ -7,159 +7,17 @@ runner: `tests/test-codex-hook-fixtures.sh`.
 
 | 경로 | 의도 | 소비처 |
 |------|------|--------|
-| `stdin/` | hook stdin fixture 공용 디렉터리. Codex 0.124+ payload(`record-prompt-submit.sh`/`record-last-stop.sh` 등), PostToolUse pinning-alert warn-only fixture, PreToolUse pinning-guard hard-fail fixture(`*.expected` sidecar 포함)가 함께 위치. 카테고리별 파일 표는 아래 카테고리 7/7b 절 참조. | `test_stdin_payloads_create_expected_hook_artifacts_codex_0_124`, `test_pinning_alert_behavioral`, `test_pretooluse_pinning_guard_behavioral` |
+| `stdin/` | hook stdin fixture 공용 디렉터리. Codex 0.124+ payload(`record-prompt-submit.sh`/`record-last-stop.sh` 등), PostToolUse pinning-alert warn-only fixture, PreToolUse pinning-guard hard-fail fixture(`*.expected` sidecar 포함)가 함께 위치. | `test_stdin_payloads_create_expected_hook_artifacts_codex_0_124`, `test_pinning_alert_behavioral`, `test_pretooluse_pinning_guard_behavioral` |
 | `commit-msg/` | commit-msg-pinning.sh 입력 메시지와 stderr expected sidecar, 선택적 기대 종료 코드 `*.exit` sidecar(없으면 0). shared pinning helper가 commit message 경로에서도 hook 경로와 같은 결과를 내는지 검증한다. | `test_commit_msg_pinning_behavioral` |
 | `sync-preservation/` | `sync-codex-config.py`가 `~/.codex/config.toml`을 merge할 때 user-owned 영역을 어떻게 보존/덮어쓰는지 검증할 user 측 입력 TOML. | `test_sync_preservation_scenarios` |
+| `body-file-paths.json` | `--body-file`·`-F body=@file` 명령 문자열별 기대 본문 파일 경로 매트릭스. | `test_pinning_body_file_static_paths` |
 
-(이전에는 `transcripts/` 디렉터리와 카테고리 6 stop-notification reliability/security fixture가 있었으나, native push 도입으로 stop-notification hook과 함께 제거되었다.)
+fixture별 입력·기대 출력·종료 코드(카테고리 7·7b·7c, #684·#686·#767·#1422), sync-preservation 시나리오 A–G,
+live 필수 시나리오와 통과 판정 계약은 `tests/test-codex-hook-fixtures.sh`(헤더 주석 포함)가 고정한다.
+commit-msg 종료 코드의 lefthook 배선은 `tests/suites/lefthook.sh`가 고정한다.
+issue #593 PoC variant 진단은 [`using-codex-exec/references/known-issues.md`](../../../modules/shared/programs/claude/files/skills/using-codex-exec/references/known-issues.md) §15에 있다.
 
-### stdin/ 카테고리 7 fixture (pinning-alert behavioral, #606)
-
-각 `pinning-*.json` 옆에 동일 basename의 `*.expected`가 있어 hook stderr 출력을
-`diff -u`로 비교한다. `pinning-claude-*`은 Claude hook을, `pinning-codex-*`은 Codex hook을
-호출 대상으로 삼는다 (runner가 prefix로 분기). exit code는 모두 0(warn-only contract).
-
-| 파일 | hook | 입력 의도 | expected stderr |
-|------|------|----------|-----------------|
-| `pinning-claude-edit-positive-3patterns.json` | Claude Edit | 3 패턴 동시 매치 (Round/Bundle/DA keyword) on `.md` | `Edit on …` 헤더 + 3 finding 라인 |
-| `pinning-claude-write-clean.json` | Claude Write | 정상 텍스트 | 빈 파일 (false positive 회피) |
-| `pinning-claude-self-exclude.json` | Claude Edit | path가 `…/scripts/ai/commit-msg-pinning.sh` (self-exclude) | 빈 파일 |
-| `pinning-codex-applypatch-md-positive.json` | Codex apply_patch | 단일 `.md` Update + Round | `apply_patch on …` 헤더 + Round 라인 |
-| `pinning-codex-applypatch-moveto.json` | Codex apply_patch | `*** Move to:` (`.txt` → `.md`) + Round | Move 후 `.md` path로 보고 (R3 분기) |
-| `pinning-codex-applypatch-multifile.json` | Codex apply_patch | `.ts` 정상 + `.md` 박제 | `.md` path만 보고 (multi-file attribution) |
-| `pinning-codex-applypatch-removeonly.json` | Codex apply_patch | 박제 패턴이 `^-` 라인에만 (제거 patch) | 빈 파일 (added line만 검사) |
-| `pinning-codex-bash-out-of-scope.json` | Codex Bash | `tool_name=Bash` (사전 분기 대상) | 빈 파일 |
-
-Issue #686 path-aware PATTERN_A fixtures add PRD/plan-path coverage:
-
-- `pinning-claude-write-{prds,plans}-pattern-a-clean.*` and `pinning-codex-applypatch-{prds,plans}-pattern-a-clean.*` prove PATTERN_A-only content is clean under `.claude/prds/` and `.claude/plans/`.
-- `pinning-claude-write-prds-pattern-b-positive.*`, `pinning-claude-write-plans-pattern-c-positive.*`, `pinning-codex-applypatch-prds-pattern-b-positive.*`, and `pinning-codex-applypatch-plans-pattern-c-positive.*` prove non-A categories still warn inside PRD/plan paths.
-- `pinning-codex-applypatch-{moveto,multifile,update}-prds-pattern-a-clean.*` and `pinning-codex-applypatch-mixed-prds-outside-pattern-a-positive.*` protect Codex `apply_patch` effective-path attribution for the narrow exception.
-- `pinning-claude-write-prds-traversal-pattern-a-positive.*` and `pinning-codex-applypatch-prds-tab-traversal-pattern-a-positive.*` prove traversal-looking PRD paths do not receive the PATTERN_A exception.
-- `pinning-claude-write-nested-prds-pattern-a-positive.*` (경로가 `.../docs/examples/.claude/prds/`처럼 중첩되어도 PATTERN_A 예외를 받지 않음) and `pinning-claude-write-prds-txt-pattern-b-positive.*` (`.claude/prds/` 안이라도 `.txt`는 예외 대상 확장자가 아님) — #686 예외의 경계 조건.
-
-### stdin/ 카테고리 7b fixture (PreToolUse pinning-guard hard-fail, #587)
-
-각 `pretooluse-pinning-guard-*.json` 옆에 동일 basename의 `*.expected`가 있다.
-positive fixture의 expected 파일은 stdout JSON에서 추출한 `permissionDecisionReason` 원문이고,
-clean/pass fixture의 expected 파일은 빈 파일이다. hook stderr는 항상 빈 출력이어야 하며,
-exit code는 deny/pass 모두 0이다. deny 여부는 stdout JSON의 `hookSpecificOutput.permissionDecision=deny`로 검증한다.
-파일명 prefix는 호출 대상 runtime을 나타내므로, 공용 tool 이름이어도 Claude hook용 fixture는
-`pretooluse-pinning-guard-claude-write-clean.json`처럼 `claude` prefix를 유지한다.
-runner는 파일 fixture 외에도 sandbox meta case를 생성해 host `PINNING_PATTERNS_LIB` 누수 차단과
-Claude/Codex missing shared-library fail-closed 분기를 검증한다.
-
-| 파일 | hook | 입력 의도 | expected |
-|------|------|----------|----------|
-| `pretooluse-pinning-guard-claude-edit-positive.json` | Claude PreToolUse | Edit delta가 새 volatile metadata를 추가 | deny reason |
-| `pretooluse-pinning-guard-claude-edit-existing-no-increase.json` | Claude PreToolUse | 기존 pinned text count가 증가하지 않는 Edit | 빈 파일 |
-| `pretooluse-pinning-guard-claude-write-clean.json` | Claude PreToolUse | clean Write | 빈 파일 |
-| `pretooluse-pinning-guard-claude-write-positive.json` | Claude PreToolUse | Write content with volatile metadata | deny reason |
-| `pretooluse-pinning-guard-claude-notebook-positive.json` | Claude PreToolUse | NotebookEdit on `.ipynb` | deny reason |
-| `pretooluse-pinning-guard-claude-bash-positive.json` | Claude PreToolUse | durable `gh` command with volatile metadata | deny reason |
-| `pretooluse-pinning-guard-claude-bash-git-option-commit.json` | Claude PreToolUse | `git` global-option commit command | deny reason |
-| `pretooluse-pinning-guard-codex-applypatch-positive.json` | Codex PreToolUse | apply_patch adds volatile metadata to `.md` | deny reason |
-| `pretooluse-pinning-guard-codex-applypatch-multifile.json` | Codex PreToolUse | apply_patch multi-file attribution | deny reason for matched `.md` |
-| `pretooluse-pinning-guard-codex-applypatch-multimatch.json` | Codex PreToolUse | apply_patch has multiple matched eligible files | single deny reason for first matched path |
-| `pretooluse-pinning-guard-codex-applypatch-moveto.json` | Codex PreToolUse | apply_patch `*** Move to:` effective path | deny reason for moved `.md` |
-| `pretooluse-pinning-guard-codex-applypatch-removeonly.json` | Codex PreToolUse | remove-only patch | 빈 파일 |
-| `pretooluse-pinning-guard-codex-applypatch-clean.json` | Codex PreToolUse | clean apply_patch | 빈 파일 |
-| `pretooluse-pinning-guard-codex-applypatch-relative-self-exclude.json` | Codex PreToolUse | repo-relative fixture maintenance patch | 빈 파일 |
-| `pretooluse-pinning-guard-codex-edit-existing-no-increase.json` | Codex PreToolUse | alias Edit existing-count no-increase | 빈 파일 |
-| `pretooluse-pinning-guard-codex-write-positive.json` | Codex PreToolUse | alias Write content with volatile metadata | deny reason |
-| `pretooluse-pinning-guard-codex-bash-positive.json` | Codex PreToolUse | durable `gh` command with volatile metadata | deny reason |
-| `pretooluse-pinning-guard-codex-bash-git-option-commit.json` | Codex PreToolUse | `git` global-option commit command | deny reason |
-| `pretooluse-pinning-guard-codex-bash-gh-api-comment.json` | Codex PreToolUse | `gh api` issue comment body | deny reason |
-| `pretooluse-pinning-guard-codex-bash-out-of-scope.json` | Codex PreToolUse | non-durable Bash command | 빈 파일 |
-
-Issue #684 `--body-file` / `-F body=@file` 내용 스캔 fixture:
-
-`gh`가 파일 경로로 body를 넘기는 형태는 command 문자열만 봐서는 박제 텍스트가 보이지 않는다.
-guard는 이 인자를 파싱해 **파일 내용까지 읽어** 스캔한다 (`pinning-patterns.sh`의 file-forwarding
-path 추출). 파일이 없으면 fail-open(clean)이다 — guard가 존재하지 않는 파일 때문에 정상 명령을
-막지 않게 하기 위함. `_fixture_existing_content` 키가 있는 fixture는 runner가 sandbox에 body 파일을
-만들어 `__SANDBOX_BODY_FILE__` 자리에 그 경로를 넣는다.
-
-| 파일 (`{claude,codex}` 두 prefix 공통) | 입력 의도 | expected |
-|------|----------|----------|
-| `pretooluse-pinning-guard-{claude,codex}-bash-bodyfile-clean.*` | `gh pr create --body-file <file>`, 파일 내용 clean | 빈 파일 |
-| `pretooluse-pinning-guard-{claude,codex}-bash-bodyfile-deny.*` | 같은 형태, 파일 내용에 volatile metadata | deny reason |
-| `pretooluse-pinning-guard-{claude,codex}-bash-bodyfile-missing-clean.*` | `--body-file`이 존재하지 않는 경로를 가리킴 | 빈 파일 (fail-open) |
-| `pretooluse-pinning-guard-{claude,codex}-bash-gh-api-atfile-deny.*` | `gh api ... -F body=@<file>` (`@file` 경유 입력) | deny reason |
-
-Issue #686 path-aware PATTERN_A guard fixtures add the explicit matrix:
-
-| 시나리오 | fixture |
-|----------|---------|
-| PATTERN_A allowed in `.claude/prds/` and `.claude/plans/` | `pretooluse-pinning-guard-claude-write-{prds,plans}-pattern-a-clean.*`, `pretooluse-pinning-guard-codex-write-prds-pattern-a-clean.*`, `pretooluse-pinning-guard-codex-applypatch-{prds,plans}-pattern-a-clean.*` |
-| PATTERN_B still denied + PATTERN_C **volatile** sub-pattern still denied in `.claude/prds/` and `.claude/plans/` | `pretooluse-pinning-guard-claude-write-{prds,plans}-pattern-{b,c}-deny.*` (pattern-c-deny fixtures use volatile sub-pattern tokens after #767), `pretooluse-pinning-guard-codex-applypatch-prds-pattern-b-deny.*`, `pretooluse-pinning-guard-codex-applypatch-plans-pattern-c-deny.*` |
-| Equal-count non-A replacement still denied | `pretooluse-pinning-guard-claude-write-prds-pattern-b-to-c-deny.*`, `pretooluse-pinning-guard-codex-write-plans-pattern-c-to-b-deny.*`, `pretooluse-pinning-guard-claude-edit-prds-pattern-b-token-change-deny.*` |
-| Equal-count replacement outside PRD/plan keeps existing count-gate behavior | `pretooluse-pinning-guard-codex-edit-outside-equal-count-clean.*` |
-| Codex `apply_patch` effective path remains correct | `pretooluse-pinning-guard-codex-applypatch-{moveto,multifile,update}-prds-pattern-a-clean.*`, `pretooluse-pinning-guard-codex-applypatch-mixed-prds-outside-pattern-a-deny.*` |
-| Traversal-looking PRD paths fail closed | `pretooluse-pinning-guard-claude-write-prds-traversal-pattern-a-deny.*`, `pretooluse-pinning-guard-codex-applypatch-prds-tab-traversal-pattern-a-deny.*` |
-| 중첩 경로(`.../docs/examples/.claude/prds/`)는 PATTERN_A 예외를 받지 않음 | `pretooluse-pinning-guard-claude-write-nested-prds-pattern-a-deny.*` |
-| `.claude/prds/` 안이어도 `.txt`는 예외 대상 확장자가 아님 | `pretooluse-pinning-guard-claude-write-prds-txt-pattern-b-deny.*` |
-| Edit/Notebook future-compatible PATTERN_A clean paths | `pretooluse-pinning-guard-claude-edit-prds-pattern-a-clean.*`, `pretooluse-pinning-guard-claude-notebook-plans-pattern-a-clean.*`, `pretooluse-pinning-guard-codex-edit-plans-pattern-a-clean.*`, `pretooluse-pinning-guard-codex-notebook-prds-pattern-a-clean.*` |
-
-Issue #767 PATTERN_C workflow/volatile split fixtures (workflow sub-pattern allowed in policy categories + alias, volatile sub-pattern still denied):
-
-| 시나리오 | fixture |
-|----------|---------|
-| PATTERN_C **workflow** sub-pattern allowed in `.claude/prds/` and `.claude/plans/` | `pretooluse-pinning-guard-claude-write-{prds,plans}-pattern-c-workflow-clean.*`, `pretooluse-pinning-guard-codex-applypatch-{prds,plans}-pattern-c-workflow-clean.*` |
-| PATTERN_C **workflow** sub-pattern allowed in `/tmp/issue-draft/` (issue/PR body draft staging) | `pretooluse-pinning-guard-claude-write-issue-draft-pattern-c-workflow-clean.*` |
-| PATTERN_C **workflow** sub-pattern allowed in body temp draft path (`/tmp/*-body*`) | `pretooluse-pinning-guard-claude-write-body-temp-pattern-c-workflow-clean.*` |
-| Traversal raw path stays denied even with workflow tokens (workflow allow predicate fail-closes on traversal segment) | `pretooluse-pinning-guard-claude-write-body-temp-traversal-pattern-c-deny.*` |
-| Traversal raw path under body-temp shape denies equal-count `category B → category C workflow` token replacement (D-1 token-delta) | `pretooluse-pinning-guard-claude-edit-body-temp-traversal-pattern-b-to-c-workflow-equal-count-deny.*` |
-
-DA 작업공간 경로 예외 fixture (`pinning_should_check_path`의 `/tmp/da-*/` 계열 whitelist):
-
-| 시나리오 | fixture |
-|----------|---------|
-| DA scratch 경로(`/tmp/da-*/`)의 산출물은 스캔 제외 | `pretooluse-pinning-guard-claude-write-da-workspace-clean.*` |
-| `..` 세그먼트로 whitelist를 통과해 repo 경로에 쓰려는 시도는 fail closed | `pretooluse-pinning-guard-claude-write-da-traversal-deny.*` |
-
-Issue #1422 Claude 세션 URL 범주(category D) fixture:
-
-세션 URL은 fixture에 리터럴로 두지 않고 스킴을 뺀 `__SESSION_URL__` 자리표시로 쓴다. runner가 조각을 조합한
-합성 값으로 치환하므로 저장소에는 세션 URL 모양의 문자열이 남지 않는다. 패턴 자체의 양성·음성 경계
-(다른 claude.ai 주소, 문서 링크, id 자리표시만 있는 설명, 짧은 영숫자 자리표시, id 19자 통과·20자 매치)는
-runner의 `test_pinning_session_url_category_behavioral`이 검증한다.
-
-| 시나리오 | fixture |
-|----------|---------|
-| `git commit -m`의 `Claude-Session:` 트레일러 거부 | `pretooluse-pinning-guard-claude-bash-commit-session-url-deny.*` |
-| `git commit -F -` heredoc 트레일러 거부 | `pretooluse-pinning-guard-codex-bash-commit-heredoc-session-url-deny.*` |
-| `gh pr create --body-file`, `gh issue create --body-file` 파일 내용의 세션 링크 거부 | `pretooluse-pinning-guard-claude-bash-bodyfile-session-url-deny.*`, `pretooluse-pinning-guard-codex-bash-issue-create-bodyfile-session-url-deny.*` |
-| `gh pr edit --body`, `gh issue comment --body` 거부 | `pretooluse-pinning-guard-codex-bash-pr-edit-session-url-deny.*`, `pretooluse-pinning-guard-claude-bash-issue-comment-session-url-deny.*` |
-| `gh pr merge`의 squash 커밋 본문(`--body`, `--body-file`) 거부 | `pretooluse-pinning-guard-codex-bash-pr-merge-body-session-url-deny.*`, `pretooluse-pinning-guard-claude-bash-pr-merge-bodyfile-session-url-deny.*` |
-| 세션 URL이 아닌 claude.ai 주소와 문서 링크는 통과 | `pretooluse-pinning-guard-{claude,codex}-bash-claude-link-clean.*` |
-| finish-pr의 정상 머지 명령(`gh pr merge <n> --squash --match-head-commit "$HEAD_OID"`)은 검사 대상이어도 통과 | `pretooluse-pinning-guard-{claude,codex}-bash-pr-merge-match-head-clean.*` |
-
-PostToolUse `pinning-alert.sh` and commit-msg-pinning.sh keep emitting both sub-patterns under category code "C" (warn-only diagnostic preserved). The PreToolUse hard-fail records API (`pinning_guard_findings_records_for_path`, `pinning_guard_findings_records_for_scan_path`) suppresses only the workflow sub-pattern on the allowed paths above.
-
-### commit-msg/ 카테고리 7c fixture (commit-msg-pinning behavioral)
-
-각 `*.msg` 옆에 동일 basename의 `*.expected`가 있다. 빈 expected는 clean pass.
-기대 종료 코드는 선택적 `*.exit` sidecar로 지정하고, 없으면 0(warn-only)이다. 세션 URL은
-stdin fixture와 같이 `__SESSION_URL__` 자리표시로 두고 runner가 실행 전에 치환한다.
-
-| 파일 | 시나리오 | 기대 |
-|------|----------|------|
-| `clean.msg` | 박제 패턴 없는 정상 commit msg | 빈 파일 (warn 없음), exit 0 |
-| `line-token-a-positive.msg` | PATTERN_A (Round counter) | A 라벨 + line:token warn, exit 0 |
-| `line-token-b-positive.msg` | PATTERN_B (Bundle finding ID) | B 라벨 + line:token warn, exit 0 |
-| `line-token-c-positive.msg` | PATTERN_C (DA 실행 키워드) | C 라벨 + line:token warn, exit 0 |
-| `session-url-block.msg` | PATTERN_D (`Claude-Session:` 트레일러의 세션 URL, #1422) | D 라벨 + line:token error, exit 1 |
-| `line-token-a-and-session-url-block.msg` | PATTERN_A와 PATTERN_D 혼합 | A는 warn, D는 error, exit 1 |
-| `verbose-scissors-diff-clean.msg` | `git commit -v` 편집 파일 실물. 세션 URL은 scissors 줄 아래 diff에만 있음 | 빈 파일, exit 0 |
-
-검사 자체의 내부 오류(깨진 lib, 쓸 수 없는 `TMPDIR`)는 세션 URL이 있어도 경고 후 exit 0이어야 한다.
-이 계약은 fixture 파일 없이 runner의 `test_commit_msg_pinning_internal_error_fail_open`이 검증한다.
-비UTF-8 바이트가 섞인 메시지를 `/usr/bin`의 sed·grep(macOS에서는 BSD)으로 검사해도 세션 URL이 차단되는지는
-`test_commit_msg_pinning_non_utf8_with_system_tools`가 검증한다 (`/usr/bin/sed`가 없는 호스트에서는 건너뜀).
-
-lefthook.yml의 commit-msg 배선이 이 종료 코드를 git까지 전달하는지는 `tests/suites/lefthook.sh`의
-`test_lefthook_commit_msg_pinning_blocks_only_session_url`이 격리 저장소의 실제 `git commit`으로 검증한다.
+PostToolUse `pinning-alert.sh` and commit-msg-pinning.sh keep emitting both sub-patterns under category code "C" (warn-only diagnostic preserved). The PreToolUse hard-fail records API (`pinning_guard_findings_records_for_path`, `pinning_guard_findings_records_for_scan_path`) suppresses only the workflow sub-pattern on its allowed paths.
 
 ## 외부 contract만 디렉토리로 노출
 
@@ -185,49 +43,3 @@ CODEX_HOOK_LIVE=1 tests/test-codex-hook-fixtures.sh
 
 `CODEX_HOOK_SCHEMA_BASELINE="0.124"` ([`tests/lib/codex-hook-expectations.sh`](../../lib/codex-hook-expectations.sh) oracle 상수).
 agent_id 키는 0.124 schema에 없으며 hook은 graceful fallback에 의존한다.
-
-## sync-preservation 시나리오 표
-
-| 파일 | 의도 | 검증 내용 |
-|------|------|-----------|
-| `scenario-A-template-event.toml` | template이 선언한 이벤트는 template 값이 유지 | hooks.UserPromptSubmit이 template과 일치 |
-| `scenario-B-user-added-same-event.toml` | template이 선언한 이벤트에 사용자가 entry 추가 시 sync-codex-config.py가 template 값으로 덮어씀 | 사용자 추가 marker가 사라짐 |
-| `scenario-C-user-different-event.toml` | template 미선언 이벤트는 user-owned로 보존 | hooks.SessionStart 등이 그대로 유지 |
-| `scenario-D-mcp-servers-coexist.toml` | mcp_servers와 hooks 인접 ownership view | 사용자 mcp_servers entry 보존 + hooks template 적용 |
-| `scenario-E-posttooluse-template-owned.toml` | template이 선언한 PostToolUse 이벤트(issue #603)에 사용자가 entry 추가 시 sync가 template 값으로 덮어씀 | 사용자 PostToolUse marker가 사라지고 managed pinning-alert command만 남음 |
-| `scenario-F-pretooluse-template-owned.toml` | template이 선언한 PreToolUse 이벤트(issue #587)에 사용자가 entry 추가 시 sync가 template 값으로 덮어씀 | 사용자 PreToolUse marker가 사라지고 managed pinning-guard command만 남음 |
-| `scenario-G-removed-template-leaf-residue.toml` | template에서 삭제된 앱 소유 leaf(2026-09-05 model pin 제거)가 기존 배포본에 남는지 | `model` / `model_reasoning_effort` 잔재 보존 + 템플릿 재선언 시 실패 + template-owned leaf(`approval_policy`, `features.goals`) 강제. 회수 목록(`retired-config-keys.txt`)에 등록된 퇴역 키의 `--unset` 동작은 `tests/suites/codex-config.sh`가 소유 |
-
-## codex exec live 시나리오 (live opt-in, issue #593 · #1228)
-
-`--live`의 필수 시나리오는 세 top-level 단위다 (must-pass-only; 아래 첫 표). PR #595 fixture pattern hang은 본 matrix 제외 — known caveat: [`using-codex-exec/references/known-issues.md`](../../../modules/shared/programs/claude/files/skills/using-codex-exec/references/known-issues.md) §15 + 별도 follow-up.
-
-| 필수 시나리오 (sentinel 집계 단위) | 검증 대상 | 검증 의의 |
-|-----------------------------------|----------|----------|
-| `invocation_matrix` | 아래 하위 표의 두 케이스 | issue #593 supervised wrapper 회귀 차단 |
-| `marker_residual` (#1228) | 고유 marker helper를 shell 도구로 실행 + 1초 간격 process tree 표본화 → wrapper 소유 그룹(PGID 전수 검사) 잔존 0 + 세션 이탈 marker subtree는 known leak으로 기록·정리 | supervisor 종료 후 잔존 프로세스 검증의 실효 표면 (§15 실증 갱신 ④) |
-| `env_inheritance` | caller가 붙인 `CODEX_PROGRAMMATIC=1`이 sandbox `CODEX_HOME` hook subprocess까지 상속 | programmatic marker 상속 회귀 차단 |
-
-invocation matrix의 하위 케이스:
-
-| 케이스 이름 | 패턴 | 기대 동작 |
-|-------------|------|----------|
-| `host_home_no_override_stdin_pipe_supervised_pass` | host HOME + no `-c hooks` override + stdin pipe + read-only + `codex-exec-supervised` | 정상 종료 (rc=0) + result 파일 생성 |
-| `raw_override_inline_toml_hang_with_supervisor_pass` | sandbox CODEX_HOME(+auth 복사) + sandbox cwd + `-c hooks.<event>` override + `--dangerously-bypass-hook-trust` + stdin pipe + read-only | rc=0/124/137 모두 PASS (supervisor가 timeout 안에 정리) + hook 발화 |
-
-판정 계약 (issue #1228): 필수 시나리오가 하나라도 미완(WARN skip 포함)이면 전체 통과 문구 없이 `Deterministic tests passed; live REQUIRED scenarios incomplete.` + exit 1로 종결된다 — 통과 판정은 exit 0 하나로 닫히고, stdout의 `LIVE_REQUIRED_ALL_PASS` sentinel은 성공 경로의 이중 확인 신호다. WARN skip의 범위는 시나리오별로 다르다: codex 부재는 공통 skip이고, supervisor capability-probe 실패(rc 127)는 세 시나리오 모두 skip, auth/session 실패는 scenario-1(명시 auth/network 신호)과 env inheritance(codex 비정상+dump 부재)만 skip하며 — marker residual은 rc 127 외 비정상을 hard fail한다 (must-pass 계약). 검증 대상 wrapper 해석은 `CODEX_HOOK_SUPERVISED_BIN=source|installed`(기본 source — 워크트리 소스 + 설치본 `CODEX_EXEC_*_BIN` 추출 주입, 추출 실패는 fail)가 fail-closed로 처리한다. installed 모드는 post-`nrs` Nix 배선 검증용이다.
-
-## issue #593 PoC variant legend
-
-총 8 PoC variant 진단 (Mac codex 0.128, supervised wrapper 미적용 상태에서의 raw 동작):
-
-| 시나리오 | hooks override | sandbox | stdin | wrapper 미적용 결과 | wrapper 적용 후 |
-|----------|----------------|---------|-------|---------------------|-----------------|
-| `raw_full_auto_override_inherited_stdin_hang*` (skip-git 유무·cwd 변형) | `-c hooks.<event>` | full-auto | inherited (TTY/pipe) | HANG (timeout 못 죽임) | known-issues.md §15 (override 그룹) |
-| `standard_skip_git_ignore_user_config_override_inherited_stdin_hang` | `-c hooks.<event>` | read-only | inherited | HANG (`Reading additional input from stdin...`) | known-issues.md §15 |
-| `standard_override_devnull_stdin_hang` | `-c hooks.<event>` | read-only | `</dev/null` | HANG (timeout 못 죽임) | known-issues.md §15 |
-| `standard_override_stdin_pipe_hang` | `-c hooks.<event>` | read-only | pipe + `-` | HANG (timeout 못 죽임) | known-issues.md §15 |
-| `host_home_no_override_stdin_pipe_pass` | 없음 | read-only | pipe + `-` 또는 `</dev/null` | OK 12s, hook fired, "PONG" | invocation matrix scenario-1 (wrapper 적용 시 `_supervised_pass`) |
-| `isolated_codex_home_overrideless_retired_self_injection` | 없음 (ephemeral config.toml로 hook 등록) | read-only | inherited | HANG/marker unset in retired PR #595 self-injection assertion | Retired historical context: #634 replaces this with `programmatic_env_inheritance_live` using caller-supplied `CODEX_PROGRAMMATIC=1`, supervised wrapper, and stdin pipe EOF |
-
-**Retired historical context (#634)**: PR #595의 기존 self-injection assertion은 mac 0.128에서 marker unset fail을 보였지만, repo의 지원 계약은 Codex CLI self-injection이 아니라 caller-supplied `CODEX_PROGRAMMATIC=1`이다. 현재 live fixture는 sandbox `CODEX_HOME` hook config + `codex-exec-supervised` + stdin pipe EOF로 해당 marker가 hook subprocess까지 상속되는지만 검증한다. managed hook early-exit 동작은 deterministic noise-guard fixture가 검증한다.
