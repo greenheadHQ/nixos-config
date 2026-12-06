@@ -34,9 +34,13 @@ pkgs.lib.mapAttrs (
   # AnkiWeb serves a rewritten AnkiConnect for every point version. The reviewed
   # desktop code is the upstream 25.11.9.0 plugin that nixpkgs builds from its
   # immutable release archive, installed under the AnkiWeb ID with the original mod.
+  # Like the former fetchurl hash, a content change (source, patches or the nixpkgs
+  # build) fails the build until the new code is reviewed: the NAR hash below equals
+  # the original AnkiWeb archive's package.
   "2055492159" =
     let
       upstream = pkgs.ankiAddons.anki-connect;
+      reviewedNarHash = "1hvaqf0253h1pvp7448wl1nlb4sdv3gddn1mlfi61phzj08c3hdl";
     in
     pkgs.runCommand "anki-addon-2055492159-${upstream.version}"
       {
@@ -53,6 +57,12 @@ pkgs.lib.mapAttrs (
         rmdir "$out/user_files"
         test -f "$out/__init__.py"
         test ! -e "$out/meta.json"
+        actual=$(${pkgs.nix}/bin/nix-hash --type sha256 --base32 "$out")
+        if [ "$actual" != "${reviewedNarHash}" ]; then
+          echo "AnkiConnect ${upstream.version} content changed (NAR sha256 $actual)." >&2
+          echo "Review the new plugin code, then update reviewedNarHash and the eval check." >&2
+          exit 1
+        fi
       '';
   "nixos-difficulty-badge" =
     pkgs.runCommand "anki-addon-difficulty-badge-1"
