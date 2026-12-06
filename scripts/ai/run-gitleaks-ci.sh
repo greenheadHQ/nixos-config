@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PR base..head의 commit diff만 검사한다. 전체 과거 이력·빈 staged index 검사가 아니다.
+# PR base..head 또는 main push before..after의 commit diff만 검사한다. 전체 과거 이력·빈 staged index 검사가 아니다.
 # 정책은 제출 head의 Git 객체에서 고정하며 작업 파일과 실제 index를 바꾸지 않는다.
 # 2-parent merge는 Git remerge diff로 새 해결 내용만 검사한다. remerge가 지원하지 않는
 # octopus merge(부모 3개 이상)는 누락하지 않고 검사 오류로 거부한다.
@@ -116,7 +116,7 @@ scan_output=$(
 ) || scan_status=$?
 [ -z "$scan_output" ] || fail "검사 도구가 오류를 보고했습니다. 원문은 출력하지 않습니다."
 case "$scan_status" in
-  0) printf 'gitleaks CI: PR commit 범위 검사 통과.\n' ;;
-  10) printf 'gitleaks CI: PR commit 범위에서 탐지 대상이 발견되었습니다. 원문은 출력하지 않습니다.\n' >&2; exit 10 ;;
+  0) printf 'gitleaks CI: commit 범위 검사 통과.\n' ;;
+  10) printf 'gitleaks CI: commit 범위에서 탐지 대상이 발견되었습니다. 원문은 출력하지 않습니다.\n' >&2; exit 10 ;;
   *) fail "검사 도구가 실패했습니다. 탐지 성공으로 처리하지 않습니다." ;;
 esac

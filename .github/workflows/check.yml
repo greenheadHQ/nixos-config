@@ -2,15 +2,19 @@ name: check
 
 # 로컬 lefthook 훅과 독립적인 required merge gate. 로컬 훅을 우회(git commit --no-verify /
 # LEFTHOOK=0)했거나 fresh clone에서 훅 설치 전인 변경도 PR 시점에 전체 검증으로 거른다.
+# main push에도 같은 검증을 돌려 머지 결과와 PR을 거치지 않은 커밋의 결과를 main 기록에 남긴다.
 # `check` job 이름은 main branch protection이 요구하는 외부 ABI이므로 함께 갱신하지 않고 바꾸지 않는다.
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
+# PR은 새 push가 같은 PR의 이전 실행을 대체한다. main push는 커밋마다 결과가 남도록 SHA로 묶는다.
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -25,13 +29,13 @@ jobs:
       - name: Install Nix (flakes enabled)
         uses: DeterminateSystems/nix-installer-action@ef8a148080ab6020fd15196c2084a2eea5ff2d25 # v22
 
-      # 전체 이력은 객체 준비용이며 검사는 PR base..head의 commit diff에 한정한다.
+      # 전체 이력은 객체 준비용이며 검사는 PR base..head 또는 main push before..after의 commit diff에 한정한다.
       # head에서 고정한 정책으로 중간 commit·merge·이름 변경까지 검사한다.
-      - name: gitleaks (PR commit 범위)
+      - name: gitleaks (commit 범위)
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: nix develop --command bash scripts/ai/run-gitleaks-ci.sh "$PR_BASE_SHA" "$PR_HEAD_SHA"
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event.after }}
+        run: nix develop --command bash scripts/ai/run-gitleaks-ci.sh "$BASE_SHA" "$HEAD_SHA"
 
       # --inputs-from . 로 repo flake.lock에 핀된 nixpkgs의 nixfmt/shellcheck를 쓴다(devShell·로컬
       # lefthook 훅과 동일 store path). floating registry(nixpkgs# 단독)는 unstable 채널을 해석해
