@@ -6,6 +6,31 @@
 
 ## DB 백업/복원
 
+Immich DB 백업은 두 계층으로 나뉜다. disko 재설치는 NVMe(`/dev/nvme0n1`)만 포맷하고 HDD(`/dev/sda`)는 보존하므로(`hosts/greenhead-minipc/disko.nix`), 재해복구 시점에 살아남는 것은 HDD에 쌓인 일일 백업뿐이다.
+
+| 계층 | 포맷 | 위치 | 보관 | 재설치 시 | 복원 명령 |
+|------|------|------|------|-----------|-----------|
+| 일일 백업 | `pg_dump -Fc` 커스텀 포맷 `.dump` | `/mnt/data/backups/immich/` (HDD) | 기본 30일 (`homeserver.immichBackup.retentionDays`) | 생존 | `pg_restore --exit-on-error` |
+| 업데이트 직전 백업 | `pg_dump \| gzip` 평문 SQL `.sql.gz` | `/var/lib/immich-update/backups/` (SSD) | 7일 | 소멸 | `psql -v ON_ERROR_STOP=1 --single-transaction` |
+
+> `.dump`는 gzip도 평문 SQL도 아니라서 `psql`로 복원할 수 없다. 아래 절차는 파일 확장자로 형식을 골라 복원 명령을 정한다.
+
+### 백업 위치
+
+```
+/var/lib/immich-update/backups/        # SSD - 업데이트 직전 (.sql.gz, 7일, 재설치 시 소멸)
+├── backup-20260206-030000.sql.gz
+├── backup-20260207-030000.sql.gz
+└── ...
+
+/mnt/data/backups/immich/              # HDD - 일일 (.dump, 재설치 후에도 생존)
+├── immich-db-2026-02-06_030000.dump
+├── immich-db-2026-02-07_030000.dump
+└── ...
+```
+
+두 디렉터리 모두 root 전용(`0700`)이라 목록도 `sudo ls -l /mnt/data/backups/immich/ /var/lib/immich-update/backups/`로 본다.
+
 ### 복구 절차
 
 지키는 조건:

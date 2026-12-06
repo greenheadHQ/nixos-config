@@ -10,6 +10,17 @@ SSOT: `secrets/secrets.nix`(`opnix-service-account-token*.age` 선언 주석), `
 
 ## SA 실제 비밀 조회 상태 점검 — Mac launchd + MiniPC systemd
 
+기존 90일 날짜 비교 알림(#875)은 실제 토큰 만료 설정을 조회하지 않았다. 두 SA가 1Password 웹의 서비스 계정 표에서 `만료되지 않음`으로 설정되어 있으므로, 날짜 기록과 교체 알림을 제거하고 실제 비밀 조회 점검으로 대체한다. 토큰 자체와 vault 권한은 변경하지 않는다. 만료 설정은 웹에서 다시 확인하며, 조회 실패를 토큰 만료로 단정하지 않는다.
+
+| 호스트 | 스케줄·검사 | 상태 기록 |
+|--------|-------------|-----------|
+| MiniPC | `opnix-health-check.service` + hourly timer (`Persistent=true`, 최대 5분 지연). 기존 root SA로 `opnix env` 실행 | `/var/lib/opnix-health/status.json` |
+| 개인 Mac | `opnix-health-mac` launchd agent (`StartInterval=3600`, `RunAtLoad=true`). 기존 SA로 `op read` 실행 | `~/.local/state/opnix-health/status.json` |
+
+공통 동작: `op://Automation/github-pat/token`을 조회하고 결과는 메모리에서만 확인한다. 검사당 20초 제한, 실패 시 5초 후 한 번 재시도한다. 비밀·원문 stderr는 출력하지 않으며 데스크탑 인증으로 폴백하지 않는다. `opnix env`의 상속 SA 환경값은 제거해 지정한 배포 파일만 검사한다. 비밀 materialization·서비스 재시작·GitHub API 검증은 수행하지 않는다.
+
+기존 Pushover 채널로 장애 최초(priority=1), 복구(priority=0)를 알리고, 지속 장애는 마지막 성공한 알림으로부터 24시간 후 다시 알린다. 정상 시 알리지 않는다. 전송 실패는 알림 완료로 기록하지 않아 다음 검사 때 재시도한다. 상태 파일은 마지막 검사·성공·알림 시각과 상태만 저장하며 비밀은 포함하지 않는다. Mac 잠자기·종료 중에는 검사하지 않는다.
+
 SSOT: `modules/{darwin,nixos}/programs/opnix-health.nix`, `modules/shared/lib/opnix-health-check.nix`, `modules/shared/scripts/opnix-health-check.py`, `constants.onePassword`.
 
 ## Mac 무인 gh 인증 (방식 B: SA token → github-pat per-user temp 캐시)

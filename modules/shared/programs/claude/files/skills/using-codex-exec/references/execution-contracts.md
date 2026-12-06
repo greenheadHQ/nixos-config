@@ -104,6 +104,7 @@ wrapper 기본 timeout 1800초는 호출 방식과 무관한 wrapper의 운영 b
 10. `Not inside a trusted directory and --skip-git-repo-check was not specified.` — git worktree 밖 실행은 모델 호출 전 rc 1로 즉사한다 (fan-out 전멸의 최다 단일 원인 중 하나). 판정 기준·트리거 축·프리플라이트: [known-issues.md §8](known-issues.md#8-git-저장소-체크-실패), 격리 실행 블록: [patterns.md](patterns.md) 패턴 9
 11. `codex exec review`의 `--output-schema`는 인자를 받되 무시하는 silent no-op이다 (재확인: 2026-08-15, 0.147.0 실측: 스키마 required 키를 지정해도 rc 0에 결과는 자연어 리뷰 텍스트, `jq -e`로 필수 키 검사 실패, stderr에 스키마 관련 경고 0건). 즉 review 경로에서는 `--output-schema`도 AGENTS.md 형식 지시도 출력 형식을 강제하지 못한다 — 구조화 출력이 필요하면 exec 우회(방법 B)를 쓰고, CI 게이트가 review의 스키마 강제를 신뢰하지 않게 한다.
 12. sandbox denial은 rc 0으로 끝난다 (재확인: 2026-08-15, 0.147.0 실측: `-s read-only`에서 쓰기 지시 → 파일 미변경, rc 0, `-o`에는 모델의 자연어 보고). stderr에는 `ERROR codex_core::tools::router: error=patch rejected: writing is blocked by read-only sandbox ...`가 남지만 리터럴 `ERROR:`는 0건이라 구 판정식으로는 미탐이고, rc·결과 파일 검사로도 잡히지 않는다. 완료 표식이나 모델의 자기신고에 의존하지 마라 — 도구 호출이 거부돼도 모델은 표식을 출력할 수 있다. 쓰기를 요구한 작업의 판정은 실행 밖에서 확인하는 결정적 postcondition이어야 한다: 기대 파일의 존재·내용·해시·`git diff --quiet` 중 작업에 맞는 것을 호출자가 직접 검사한다. 보조로 stderr를 볼 때는 ANSI 제거 후 위 tracing 문자열(`error=patch rejected`)을 찾는다.
+13. child가 같은 collector/fan-out을 다시 생성하게 두지 않는다 — 무한 자기증식으로 비용과 프로세스가 폭주한다. 오케스트레이션은 부모 1계층에서만 수행한다. 진척 없는 반복을 끊는 circuit breaker는 이 재귀 생성을 막지 못한다.
 
 ## 비신뢰 입력 격리 체크리스트 (미검증 — 세션 실측 6건 기반)
 

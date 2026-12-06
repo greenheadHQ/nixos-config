@@ -15,6 +15,8 @@ Environment 섹션의 `Platform` 값으로 현재 환경을 판별한다.
 
 시스템 적용은 `nrs`로 한다. 비대화형(에이전트) 컨텍스트에서도 그대로 실행한다. sudo 인증이 면제되어 있고, 그 규칙이 깨졌다면 hang 없이 즉시 실패하며 원인을 안내한다.
 
+선언은 적용 상태의 증거가 아니다. 적용된 sudo 규칙은 `sudo -n -ll /run/current-system/sw/bin/darwin-rebuild switch` 출력에 `Options: !authenticate`가 있는지로 확인하고, 진단 기록에는 이 조회 결과와 실제 실행 결과를 구분해 적는다(2026-07에 darwin-rebuild 내부 정지를 sudo 프롬프트 hang으로 오진했다). `sudo -n -l <cmd>`는 admin `(ALL) ALL` 규칙 때문에 인증이 필요한 명령에도 rc 0을 주므로, 목록 조회 성공은 무인증 실행 가능의 증거가 아니다.
+
 ## Git worktree
 
 일반 Git 명령으로 작업을 분리한다. 생성 전 기본 브랜치·현재 HEAD·dirty/untracked 상태와 `git worktree list --porcelain`의 등록 경로·브랜치·잠금을 확인한다. 기존 worktree·브랜치·trust·백업은 보존한다.

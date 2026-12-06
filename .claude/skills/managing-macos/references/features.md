@@ -240,6 +240,11 @@ Mac 터미널에서 직접 재시도하더라도 파일 권한 문제가 해결�
 
 ### 처리 실패 시 격리 (compress-rar / compress-video / rename-asset / convert-video-to-gif)
 
+처리 중 ffmpeg/rar/mv가 실패한 파일은 watch dir에 남기지 않고
+`~/FolderActions/.failed/<액션명>/` 으로 격리된다 (#374).
+compress-rar는 결과 폴더 이름 하나만 만들 수 없을 때(이름 길이 초과 등)도 압축하지 않고 격리한다.
+`~/Downloads` 자체를 쓸 수 없는 경우는 격리하지 않는다 (아래 환경 오류 절, #1403).
+
 복구 절차:
 1. `ls -la ~/FolderActions/.failed/<액션명>/` 으로 격리 파일 확인
 2. 원인을 파악한 뒤 (ffmpeg 로그는 `~/Library/Logs/folder-actions/*.error.log` 참조),
@@ -247,11 +252,25 @@ Mac 터미널에서 직접 재시도하더라도 파일 권한 문제가 해결�
 
 ### 실행 도구를 찾지 못하거나 결과 위치에 쓸 수 없을 때
 
-파일은 `.failed`로 가지 않으므로 위 복구 절차는 해당하지 않는다. `nrs`로 설정을 다시
+실행 도구(`rar`·`ffmpeg`)는 launchd `PATH`에 `libraries/packages.nix`로 선언한 Nix 패키지
+bin만 연결되고 Homebrew 경로는 쓰지 않는다 (#1402). 도구를 찾지 못하면 입력 결함이 아니라
+환경 오류로 보고, 파일을 격리·삭제하지 않은 채 watch dir에 남기고 run을 중단한다.
+`*.error.log`에 `환경 오류: 필수 실행파일 없음`을 남기고, 격리와 같은 경로로 Pushover 알림을
+보낸다. 파일은 `.failed`로 가지 않으므로 위 복구 절차는 해당하지 않는다. `nrs`로 설정을 다시
 적용한 뒤 파일을 watch dir 밖으로 뺐다가 다시 넣으면 처리된다 (`WatchPaths`는 폴더가 바뀌어야
 작업을 깨운다. 도구가 없는 동안 파일을 빼는 변경에도 작업이 깨어나 같은 알림이 한 번 더 갈 수 있다).
 
-`~/Downloads`를 고친 뒤 위와 같이 파일을 뺐다가 다시 넣으면 처리된다.
+compress-rar는 결과 위치 `~/Downloads`가 디렉터리가 아니거나 끊어진 링크이거나 쓸 수 없을 때,
+또는 쓰기 권한은 있어도 새 폴더 생성이 거부될 때(TCC, 용량 부족 등. 짧은 이름의 탐침 폴더를
+만들어 보고 판단한다)도 같은 환경 오류로 처리한다 (#1403). `환경 오류: 결과 폴더 위치에 쓸 수 없음`을
+남기고 알림을 한 번 보낸 뒤 run을 중단하며, 입력은 watch dir에 그대로 둔다. `~/Downloads`를 고친 뒤
+위와 같이 파일을 뺐다가 다시 넣으면 처리된다.
+
+### 로그 확인
+
+```bash
+cat ~/Library/Logs/folder-actions/*.log
+```
 
 ## Nix CLI 패키지 (darwin-only)
 

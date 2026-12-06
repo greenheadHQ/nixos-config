@@ -252,6 +252,37 @@ atuin doctor 2>&1 | grep -o '"last_sync": "[^"]*"'   # last_sync 갱신 확인
 
 ---
 
+## Atuin daemon 불안정 (deprecated)
+
+> 발생 시점: 2026-01-14
+> 해결: daemon 비활성화, atuin 내장 auto_sync로 대체
+
+증상: daemon 프로세스가 불안정하게 동작. exit code 1로 반복 종료되거나, 실행 중이지만 sync를 수행하지 않음.
+
+```bash
+# launchd 상태 확인
+launchctl print gui/$(id -u)/com.green.atuin-daemon
+# 결과: runs = 218, last exit code = 1  ← 218번 재시작, 에러로 종료
+```
+
+원인: atuin daemon은 아직 experimental 기능으로, 다음과 같은 문제가 있음:
+
+- 장시간 실행 시 좀비 상태로 전환
+- 네트워크 연결 불안정 시 복구 실패
+- 시스템 슬립/웨이크 후 복구 실패
+- CLI sync (v2)와 달리 save_sync_time() 호출 로직이 있으나 실제로 동작하지 않는 경우 있음
+
+해결: daemon 대신 atuin 내장 `auto_sync` (sync_frequency = 1m)로 대체
+
+현재 상태:
+
+| 에이전트 | 상태 | 역할 |
+| -------- | ---- | ---- |
+| `com.green.atuin-daemon` | 삭제됨 | - |
+| `com.green.atuin-sync` | 삭제됨 (내장 auto_sync로 대체) | - |
+
+---
+
 ## CLI sync (v2)가 last_sync_time 파일 미업데이트
 
 > 발생 시점: 2026-01-14
