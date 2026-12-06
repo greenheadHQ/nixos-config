@@ -6,13 +6,8 @@ macOS 관련 시스템 설정 및 Homebrew 관리입니다.
 
 - [원격 접속 (SSH)](#원격-접속-ssh)
   - [SSH 세션 로케일 설정](#ssh-세션-로케일-설정)
-- [Shell Alias](#shell-alias)
 - [보안](#보안)
-- [Dock](#dock)
 - [Finder](#finder)
-- [키보드](#키보드)
-- [마우스/트랙패드](#마우스트랙패드)
-- [자동 수정 비활성화](#자동-수정-비활성화)
 - [키보드 단축키 (Symbolic Hotkeys)](#키보드-단축키-symbolic-hotkeys)
 - [키 바인딩 (백틱/원화)](#키-바인딩-백틱원화)
 - [폰트 관리](#폰트-관리)
@@ -63,14 +58,6 @@ sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist
 # 시스템 설정 → 일반 → 공유 → 원격 로그인 → 켜기
 ```
 
-허용된 SSH 키:
-
-| 키 | 용도 |
-|---|---|
-| `greenhead-home-mac-2025-10` | MacBook 사용자 키 |
-| `mobile-ssh` | iPhone·iPad Termius 공유 접속(personal Mac만) |
-| `greenhead@minipc` | MiniPC에서 접속(personal Mac만) |
-
 Termius 연결 정보:
 
 | 항목 | 값 |
@@ -80,33 +67,9 @@ Termius 연결 정보:
 | Username | `greenhead` |
 | Auth | SSH Key (`mobile-ssh`, Ed25519) |
 
-> 참고: macOS의 launchd가 SSH 소켓을 직접 관리하므로 `sshd_config`의 `ListenAddress` 설정은 적용되지 않습니다. LAN 접근 제한이 필요한 경우 pf 방화벽을 사용해야 합니다.
-
 ### SSH 세션 로케일 설정
 
 `modules/shared/programs/shell/darwin.nix`에서 관리됩니다.
-
-SSH로 맥북에 접속할 때 로케일이 `C`로 폴백되는 문제를 방지합니다.
-
-문제 원인:
-
-| 시스템 | 로케일 설정 방식 | SSH 세션 적용 |
-|--------|------------------|---------------|
-| NixOS | `/etc/locale.conf` (시스템 전역) | 자동 적용 |
-| macOS | GUI 앱이 시스템 설정 상속 | 별도 설정 필요 |
-
-macOS는 NixOS의 `/etc/locale.conf`처럼 시스템 전역 로케일 파일이 없습니다. 터미널 앱(Terminal.app, Ghostty 등)은 시스템 설정을 읽어서 `LANG`을 설정하지만, SSH 세션은 이 혜택을 받지 못합니다.
-
-해결:
-
-`home.sessionVariables`에 `LANG` 환경변수를 명시적으로 설정합니다. Home Manager가 `~/.zshenv`에서 로드하는 `hm-session-vars.sh`에 `export LANG=...`를 추가하므로, 모든 zsh 세션(로컬, SSH 포함)에서 로케일이 설정됩니다.
-
-```nix
-# modules/shared/programs/shell/darwin.nix
-home.sessionVariables = {
-  LANG = "en_US.UTF-8";
-};
-```
 
 검증:
 
@@ -116,130 +79,27 @@ locale          # LANG=en_US.UTF-8 확인
 locale charmap  # UTF-8 확인
 ```
 
-## Shell Alias
-
-`modules/shared/programs/shell/darwin.nix`에서 관리됩니다.
-
-| Alias | 명령어 | 설명 |
-|------|--------|------|
-| `nrs` | `~/.local/bin/nrs` | rebuild (미리보기 + 적용) |
-| `nrs --offline` | `~/.local/bin/nrs --offline` | 오프라인 rebuild |
-| `nrs --force` | `~/.local/bin/nrs --force` | NO_CHANGES·worktree 누락 엔트리 차단 우회, cask 충돌 제거 확인 생략 |
-| `nrp` | `~/.local/bin/nrp` | 미리보기 전용 |
-| `nrp --offline` | `~/.local/bin/nrp --offline` | 오프라인 미리보기 |
-| `nrh` | `~/.local/bin/nrh` | 최근 10개 세대 |
-| `nrh --all` | `~/.local/bin/nrh --all` | 전체 세대 |
-
-Rebuild 스크립트 아키텍처:
-
-nrs/nrp 스크립트는 공통 함수를 `~/.local/lib/rebuild-common.sh`에서 source합니다.
-각 스크립트는 `REBUILD_CMD` 변수를 설정한 후 공통 라이브러리를 로드합니다.
-
-| 파일 | 역할 |
-|------|------|
-| `modules/shared/scripts/rebuild-common.sh` | 공통 라이브러리 (로깅, 인수 파싱, worktree 감지, 빌드 미리보기, 아티팩트 정리) |
-| `modules/darwin/scripts/nrs.sh` | darwin switch (launchd 정리, Hammerspoon 재시작) |
-| `modules/darwin/scripts/nrp.sh` | darwin 미리보기 전용 |
-
-Worktree 감지 (`detect_worktree()`):
-
-git worktree에서 nrs/nrp 실행 시 `git rev-parse --show-toplevel` + `--git-common-dir`로 worktree를 감지합니다. 감지 시 `FLAKE_PATH`만 worktree 경로로 오버라이드하여 빌드를 해당 worktree flake로 수행합니다. 심링크 타깃(`nixosConfigPath`)은 항상 메인 레포 경로를 유지합니다.
-
-Staleness 방지: `rebuild-common.sh`의 `@flakePath@`는 `nixosConfigDefaultPath`(항상 메인 레포)를 사용하여, worktree 빌드 후에도 다음 `nrs` 실행 시 올바른 기본 경로에서 시작합니다.
-
 ## 보안
 
-- Touch ID PAM은 활성화되어 있습니다. 현재 기본 사용자에게는
-  `modules/darwin/configuration.nix`에서 `ALL=(ALL) NOPASSWD: ALL`을 선언하므로,
-  해당 규칙이 적용된 sudo 명령은 인증을 요구하지 않습니다. 다른 사용자나 변경된 규칙의
-  동작까지 같다고 가정하지 않습니다.
 - 선언과 실제 적용 상태는 별개입니다. 의심스러우면 대상 명령의 `sudo -n -ll <명령>`
   출력에서 `Options: !authenticate`를 확인합니다. 조회 성공 코드만으로 인증 면제를
   판단하거나 무관한 `sudo -n true`의 결과를 다른 명령에 적용하지 않습니다.
 
-## Dock
-
-- 자동 숨김 활성화
-- 최근 앱 숨김
-- 아이콘 크기 36px
-- Spaces 자동 재정렬 비활성화
-- 최소화 효과: Suck
-
 ## Finder
 
-- 숨김 파일 표시
-- 모든 확장자 표시
 - 네트워크 볼륨 `.DS_Store` 생성 방지: `DSDontWriteNetworkStores = true`
   - NAS/SMB/WebDAV 등 네트워크 볼륨에만 적용 (로컬 디스크 무관)
   - 네트워크 폴더별 Finder 보기 설정(아이콘 크기, 정렬)이 저장되지 않는 트레이드오프 있음
 
-## 키보드
-
-- KeyRepeat = 1: 최고 속도 키 반복
-- InitialKeyRepeat = 15: 빠른 초기 반복
-
-## 마우스/트랙패드
-
-- 자연스러운 스크롤 비활성화: `com.apple.swipescrolldirection = false`
-
-## 자동 수정 비활성화
-
-- 자동 대문자화
-- 맞춤법 자동 수정
-- 마침표 자동 삽입
-- 따옴표 자동 변환
-- 대시 자동 변환
-
 ## 키보드 단축키 (Symbolic Hotkeys)
 
 `modules/darwin/configuration.nix`의 `system.activationScripts.postActivation`에서 `defaults write -dict-add`로 관리됩니다.
-
-> 주의: `CustomUserPreferences."com.apple.symbolichotkeys"`는 사용하지 않습니다.
-> nix-darwin이 `defaults write` (dict replace)로 AppleSymbolicHotKeys 전체를 교체하여
-> 기존 항목(사용자 오버라이드 포함)을 삭제할 수 있기 때문입니다. 대신 postActivation에서
-> `defaults write -dict-add`로 개별 항목만 수정하여 기존 항목을 보존합니다.
 
 적용 흐름 (`nrs` 실행 시):
 1. nix-darwin defaults write (시스템 설정) → 2. HM activation (Shottr 앱 설정) → 3. postActivation (symbolic hotkeys + cfprefsd kill + activateSettings + Shottr 재시작)
 
 > HM activation의 `activateSettings -u`는 `launchctl asuser + sudo` 컨텍스트에서
 > WindowServer와 통신하지 못합니다. 따라서 root 컨텍스트인 postActivation에서 실행합니다.
-
-스크린샷 설정:
-
-| ID  | 단축키  | 기능                  | 상태     | 비고              |
-| --- | ------- | --------------------- | -------- | ----------------- |
-| 28  | ⇧⌘3    | 화면 → 파일           | 비활성화 | Shottr가 대체     |
-| 29  | ⌃⇧⌘3   | 화면 → 클립보드       | 활성화   |                   |
-| 30  | ⇧⌘4    | 선택 영역 → 파일      | 비활성화 | Shottr가 대체     |
-| 31  | ⇧⌘4    | 선택 영역 → 클립보드  | 활성화   |                   |
-| 184 | ⇧⌘5    | 스크린샷 및 기록 옵션 | 활성화   |                   |
-
-입력 소스 설정:
-
-| ID  | 단축키 | 기능           | 상태     |
-| --- | ------ | -------------- | -------- |
-| 60  | ⌃Space | 이전 입력 소스 | 비활성화 |
-| 61  | F18    | 다음 입력 소스 | 활성화   |
-
-> 참고: Hammerspoon에서 Caps Lock → F18 리매핑을 담당합니다.
-
-Spotlight 설정:
-
-| ID  | 단축키  | 기능               | 상태                             |
-| --- | ------- | ------------------ | -------------------------------- |
-| 64  | ⌥Space  | Spotlight 검색     | 활성화 (Raycast 장애 시 fallback) |
-| 65  | ⌥⌘Space | Finder 검색 윈도우 | 활성화                           |
-
-Mission Control 설정:
-
-| ID  | 단축키 | 기능            | 상태   |
-| --- | ------ | --------------- | ------ |
-| 32  | F3     | Mission Control | 활성화 |
-
-기능 키 설정:
-
-- `com.apple.keyboard.fnState = true`: F1-F12 키를 표준 기능 키로 사용 (밝기/볼륨 조절 대신)
 
 Modifier 비트마스크 참조:
 
@@ -256,12 +116,6 @@ Modifier 비트마스크 참조:
 ```bash
 defaults read com.apple.symbolichotkeys AppleSymbolicHotKeys | grep -A 5 '"61"'
 ```
-
-즉시 적용:
-
-postActivation에서 `cfprefsd kill` → `activateSettings -u` → Shottr 재시작 순서로 실행하여 키보드 단축키가 즉시 반영됩니다. 재시작/로그아웃 불필요.
-
-> 참고: `activateSettings -u`는 `마우스` > `자연스러운 스크롤` 옵션을 활성화시키는 부작용이 있어, 직후에 `defaults write`로 재설정합니다.
 
 ## 키 바인딩 (백틱/원화)
 
@@ -285,26 +139,6 @@ postActivation에서 `cfprefsd kill` → `activateSettings -u` → Shottr 재시
 
 `modules/darwin/configuration.nix`에서 관리됩니다.
 
-nix-darwin의 `fonts.packages` 옵션을 사용하여 폰트를 선언적으로 관리합니다. 폰트는 `/Library/Fonts/Nix Fonts/`에 자동 설치됩니다.
-
-현재 설치된 폰트:
-
-| 폰트                     | 패키지                      | 역할    | 용도                              |
-| ------------------------ | --------------------------- | ------- | --------------------------------- |
-| JetBrains Mono Nerd Font | `nerd-fonts.jetbrains-mono` | 주 폰트 | 에디터/터미널 모노스페이스 + Nerd Font 글리프 |
-| D2Coding                 | `d2coding`                  | 한글 폴백 | 네이버 코딩 전용 한글 폰트 (앱별 font-family 폴백) |
-
-폰트 사용처:
-
-| 앱       | 설정 파일                                           | 영문 폰트                | 한글 폴백                |
-| -------- | --------------------------------------------------- | ------------------------ | ------------------------ |
-| Ghostty  | `modules/darwin/programs/ghostty/default.nix`       | JetBrainsMono Nerd Font  | D2Coding                 |
-| VSCode   | `modules/darwin/programs/vscode/files/settings.json` | JetBrainsMono Nerd Font  | D2Coding                 |
-
-한글은 D2Coding(Nix 설치, 네이버 코딩 전용 폰트)을 앱별 font-family 폴백으로 명시적 지정한다.
-
-설치 경로: `/Library/Fonts/Nix Fonts/`
-
 확인 방법:
 
 ```bash
@@ -320,10 +154,6 @@ fc-list | grep -i "D2Coding"
 
 `modules/darwin/programs/homebrew.nix`에서 선언적으로 관리됩니다.
 
-- 공통 + personal 분리: 공통 블록(모든 darwin 호스트 — `ghostty` cask, `awscli`·`playwright-cli` formula)과
-  `lib.mkIf (hostType == "personal")` 가드의 personal 전용 블록(아래 Cask 목록)으로 구성
-- cleanup = "none": 선언되지 않은 앱을 자동 삭제하지 않음 (수동 설치 cask 보호)
-
 ### 서드파티 Tap Formula 주의사항
 
 서드파티 tap의 formula는 전체 경로로 지정해야 자동 설치됩니다:
@@ -333,64 +163,6 @@ taps = [ "laishulu/homebrew" ];
 brews = [ "laishulu/homebrew/macism" ];  # ✅ 전체 경로
 # brews = [ "macism" ];  # ❌ homebrew/core에서 찾으려고 함 → 설치 안 됨
 ```
-
-### Cask 목록
-
-| 앱             | 용도                       |
-| -------------- | -------------------------- |
-| Raycast        | 런처 (Spotlight 대체)      |
-| Rectangle      | 창 관리                    |
-| Hammerspoon    | 키보드 리매핑/자동화       |
-| Homerow        | 키보드 네비게이션          |
-| Fork           | Git GUI                    |
-| MonitorControl | 외부 모니터 밝기 조절      |
-| WhatCable      | USB-C 케이블 진단 메뉴바 앱 (auto_updates·CLI 포함 여부는 homebrew.nix 주석 참조) |
-| 1Password      | 비밀번호/SSH 키/PAT 관리   |
-| 1Password CLI  | `op` CLI (1password-cli cask) |
-
-### Nix 패키지로 관리하는 GUI 앱
-
-`libraries/packages.nix`의 `darwinOnly`에서 관리됩니다. nixpkgs에 macOS .app 번들이 포함되어 있어 Homebrew 대신 Nix로 전환한 앱입니다.
-
-| 앱      | 패키지         | 용도         |
-| ------- | -------------- | ------------ |
-| Shottr  | `pkgs.shottr`  | 스크린샷     |
-| VSCode  | `pkgs.vscode` (+ `nix-vscode-extensions` overlay) | 코드 에디터 |
-
-### Homebrew Cask에서 Nix 전환이 불가능한 앱
-
-| 앱      | 사유 |
-| ------- | ---- |
-| Ghostty | `pkgs.ghostty-bin`은 CLI 바이너리만 제공하고 macOS .app 번들을 포함하지 않음. Ghostty.app은 Homebrew Cask로만 설치 가능. |
-| Fork    | 상용 Git GUI, nixpkgs에 없음 |
-
-### 업그레이드 정책
-
-`onActivation.upgrade = true` + `greedyCasks = false` 조합입니다.
-
-- upgrade = true: `nrs` 실행 시 자체 업데이터가 없는 cask와 formula를 `brew upgrade`
-- greedyCasks = false: `auto_updates` 속성이 있는 cask(1Password 등)는 `brew upgrade` 강제 대상에서 제외
-
-자체 업데이터가 있는 앱은 그 업데이터가 최신을 유지하므로, `nrs` 실행마다 대용량 cask(.dmg)를 재다운로드하지 않습니다.
-
-### Homebrew 관리에서 제외한 앱
-
-| 앱 | 사유 |
-| --- | --- |
-| Docker Desktop | 자체 업데이터가 강력하고 선언적 관리 이점이 없음. greedyCasks 시절 `nrs` activation마다 대용량 .dmg를 재다운로드하던 주원인. 수동 설치·자체 업데이트 위임. |
-| Figma | 자체 업데이터가 적극적으로 버전을 변경하여 Homebrew 관리 버전과 불일치. adopt 시 버전 차이로 설치 거부됨. 자체 업데이터에 위임. |
-| Slack | 수동 설치 선호. 자체 업데이터에 위임. |
-
-> `cleanup = "none"`이므로 cask 목록에서 제거해도 기존 `/Applications/Figma.app`은 삭제되지 않습니다.
-
-### Brew Formula (personal 전용)
-
-공통 formula(`awscli`, `playwright-cli`)는 위 "GUI 앱 (Homebrew Casks)" 절의 공통 블록 설명을 참조하세요.
-
-| Formula                    | 용도                              |
-| -------------------------- | --------------------------------- |
-| `laishulu/homebrew/macism` | macOS 입력 소스 전환 (Neovim 한영 전환) |
-| `sox`                      | 오디오 처리 (Claude Code /voice 모드) |
 
 ### 직접 설치 앱의 adopt 전환
 
@@ -449,16 +221,6 @@ Mac 터미널에서 직접 재시도하더라도 파일 권한 문제가 해결�
 
 `modules/darwin/programs/folder-actions/`에서 관리됩니다.
 
-macOS launchd의 WatchPaths를 사용하여 특정 폴더를 감시하고, 파일이 추가되면 자동으로 스크립트를 실행합니다.
-
-| 감시 폴더                               | 기능                                  |
-| --------------------------------------- | ------------------------------------- |
-| `~/FolderActions/compress-rar/`         | RAR 압축 + SHA-256 체크섬 가이드 생성 |
-| `~/FolderActions/compress-video/`       | H.265 (HEVC) 비디오 압축              |
-| `~/FolderActions/rename-asset/`         | 타임스탬프 기반 파일명 변경           |
-| `~/FolderActions/convert-video-to-gif/` | GIF 변환 (15fps, 480px)               |
-| Shottr 스크린샷 폴더 (`~/FolderActions/upload-immich`) | Immich 자동 업로드 + Pushover 알림 (personal 전용) |
-
 ### 사용 방법
 
 1. 감시 폴더에 파일을 드래그 앤 드롭
@@ -482,17 +244,6 @@ macOS launchd의 WatchPaths를 사용하여 특정 폴더를 감시하고, 파�
 `~/FolderActions/.failed/<액션명>/` 으로 격리된다 (#374).
 compress-rar는 결과 폴더 이름 하나만 만들 수 없을 때(이름 길이 초과 등)도 압축하지 않고 격리한다.
 `~/Downloads` 자체를 쓸 수 없는 경우는 격리하지 않는다 (아래 환경 오류 절, #1403).
-
-- `wait_file_stable`이 30초 내 안정화를 확인한 뒤에만 처리에 들어가므로,
-  복사 중 파일이 실패로 격리되는 일은 거의 없다.
-- 격리 시 Pushover 알림이 절대경로와 함께 best-effort로 발송된다
-  (`pushover-folder-actions` credential이 있으면 발송을 시도한다. credential 부재는
-  조용히 건너뛰며, helper 부재·source 실패·API 호출 실패는 `log_warn`을 남긴다).
-- 격리 디렉토리는 watch root 밖이므로 launchd `WatchPaths`를 추가로 트리거하지 않는다.
-- `wait_file_stable`이 timeout으로 false를 반환한 파일은 같은 run에서는 deferred
-  처리되고 격리되지 않는다. 단 launchd `WatchPaths`는 watch dir 변경 시에만
-  트리거되므로, deferred 파일이 더 이상 size/mtime 변화를 일으키지 않으면
-  외부 이벤트가 도착할 때까지 잔류할 수 있다 (운영상 일시 지연이지 데이터 유실은 아님).
 
 복구 절차:
 1. `ls -la ~/FolderActions/.failed/<액션명>/` 으로 격리 파일 확인
@@ -528,26 +279,6 @@ cat ~/Library/Logs/folder-actions/*.log
 Homebrew가 GUI 앱(Cask)을 담당하는 반면, CLI 도구는 원칙적으로 Nix로 선언적 관리합니다.
 
 예외는 Nix 경로가 실제로 동작하지 않는 도구뿐이며, 각 예외는 `homebrew.nix` 주석에 사유와 환원 조건을 함께 남깁니다.
-현재 예외: `awscli` (nixpkgs darwin libffi가 macOS 27에서 dlopen 실패 → 이슈 #1194. upstream 수정 시 `pkgs.awscli2`로 환원),
-`playwright-cli` (nixpkgs 미수록).
-
-| 패키지 | 용도 |
-|--------|------|
-| `ffmpeg` | 미디어 처리 |
-| `imagemagick` | 이미지 처리 |
-| `rar` | 압축 |
-| `ttyper` | 타이핑 연습 CLI |
-| `unzip` | 압축 해제 |
-
-추가 방법:
-
-```nix
-# libraries/packages.nix
-darwinOnly = [
-  ...
-  pkgs.새패키지
-];
-```
 
 Shared HM 모듈로 관리하는 CLI 도구:
 

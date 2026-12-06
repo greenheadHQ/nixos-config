@@ -240,3 +240,78 @@ test_warn_skill_consistency_ignores_managed_plugin_skill_projection() {
   output=$(cd "$repo_root" && bash scripts/ai/warn-skill-consistency.sh 2>&1)
   assert_not_contains "$output" "고아 투영"
 }
+
+test_check_skill_noise_rejects_argument_tokens_in_skill_md() {
+  local sandbox repo_root output
+  sandbox=$(new_sandbox)
+  repo_root="$sandbox/repo"
+  create_skill_noise_fixture_repo "$repo_root"
+
+  # 치환은 코드 블록 안에서도 일어나므로 fence 안의 토큰도 실패해야 한다.
+  printf '%s\n' 'Intro' '' '```sh' 'echo "$ARGUMENTS"' '```' > "$repo_root/.claude/skills/demo/SKILL.md"
+  if output=$(cd "$repo_root" && bash scripts/ai/check-skill-noise.sh .claude/skills 2>&1); then
+    fail "expected argument token inside SKILL.md to fail"
+  fi
+  assert_contains "$output" "인자 치환 토큰 1 건"
+
+  # references 문서는 치환 대상이 아니다. 토큰을 설명하는 문서까지 막지 않는다.
+  printf 'clean local\n' > "$repo_root/.claude/skills/demo/SKILL.md"
+  mkdir -p "$repo_root/.claude/skills/demo/references"
+  printf '%s\n' 'The `$ARGUMENTS` token is replaced at load time.' > "$repo_root/.claude/skills/demo/references/notes.md"
+  output=$(cd "$repo_root" && bash scripts/ai/check-skill-noise.sh .claude/skills 2>&1)
+  assert_contains "$output" "[PASS]"
+}
+
+test_check_skill_noise_rejects_broken_relative_links() {
+  local sandbox repo_root output
+  sandbox=$(new_sandbox)
+  repo_root="$sandbox/repo"
+  create_skill_noise_fixture_repo "$repo_root"
+  mkdir -p "$repo_root/.claude/skills/demo/references"
+  printf '%s\n' '# Reference' '' '## Section' > "$repo_root/.claude/skills/demo/references/present.md"
+
+  # 존재하는 상대 경로, 앵커, URL, 코드 블록 안의 링크 표기는 통과한다.
+  printf '%s\n' '# Top' '' \
+    'See [present](references/present.md#section), [top](#top), [web](https://example.com/x.md).' \
+    '' '```md' '[sample](references/not-checked.md)' '```' \
+    'Inline `[sample](references/also-not-checked.md)` stays literal.' \
+    > "$repo_root/.claude/skills/demo/SKILL.md"
+  output=$(cd "$repo_root" && bash scripts/ai/check-skill-noise.sh .claude/skills 2>&1)
+  assert_contains "$output" "[PASS]"
+
+  printf '%s\n' 'See [gone](references/removed.md) and [up](../missing/SKILL.md).' \
+    > "$repo_root/.claude/skills/demo/SKILL.md"
+  if output=$(cd "$repo_root" && bash scripts/ai/check-skill-noise.sh .claude/skills 2>&1); then
+    fail "expected broken relative links to fail"
+  fi
+  assert_contains "$output" "깨진 상대 링크 2 건"
+  assert_contains "$output" "references/removed.md"
+
+  # 파일은 있어도 가리키는 헤딩이 없으면 깨진 링크다. 코드 블록 안의 `#` 줄은 헤딩이 아니다.
+  printf '%s\n' '# Reference' '' '## 설치 절차 (macOS)' '' '```sh' '# 제거된 절' '```' \
+    > "$repo_root/.claude/skills/demo/references/present.md"
+  printf '%s\n' '## Local Head' '' \
+    'See [ok](references/present.md#설치-절차-macos), [self](#local-head).' \
+    > "$repo_root/.claude/skills/demo/SKILL.md"
+  output=$(cd "$repo_root" && bash scripts/ai/check-skill-noise.sh .claude/skills 2>&1)
+  assert_contains "$output" "[PASS]"
+
+  printf '%s\n' '## Local Head' '' \
+    'See [gone](references/present.md#제거된-절), [self](#missing-head).' \
+    > "$repo_root/.claude/skills/demo/SKILL.md"
+  if output=$(cd "$repo_root" && bash scripts/ai/check-skill-noise.sh .claude/skills 2>&1); then
+    fail "expected links to missing headings to fail"
+  fi
+  assert_contains "$output" "깨진 상대 링크 2 건"
+  assert_contains "$output" "references/present.md#제거된-절"
+
+  printf '%s\n' 'See [gone](references/removed.md) and [up](../missing/SKILL.md).' \
+    > "$repo_root/.claude/skills/demo/SKILL.md"
+
+  # staged 모드도 같은 문서 위치 기준으로 판정한다.
+  skill_noise_git "$repo_root" add .claude/skills/demo
+  if output=$(cd "$repo_root" && bash scripts/ai/check-skill-noise.sh --staged .claude/skills 2>&1); then
+    fail "expected staged broken relative links to fail"
+  fi
+  assert_contains "$output" "깨진 상대 링크 2 건"
+}

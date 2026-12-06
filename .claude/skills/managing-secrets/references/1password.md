@@ -1,30 +1,12 @@
 # 1Password 운영 (SA 발급 / 인증 상태 점검 / op CLI / gh 무인 / SSH device key)
 
-agenix(.age 정적 시크릿)와 별개로, 1Password를 동적 시크릿(github-pat) / SSH device key / Service Account(SA) token의 저장소로 사용한다. 본 문서는 1Password 운영 절차 본문을 담당하며, routing matrix와 통합 inventory는 SKILL.md에 있다.
+agenix(.age 정적 시크릿)와 별개로, 1Password를 동적 시크릿(github-pat) / SSH device key / Service Account(SA) token의 저장소로 사용한다. 본 문서는 1Password 운영 절차 본문을 담당하며, 통합 inventory는 SKILL.md에 있다.
 
 평문 금지: SA token / PAT(`ghp_`, `github_pat_`) / SSH private key / 공개키 본체는 이 문서에 포함하지 않는다. item 이름·vault·경로·comment 식별자만 기록한다.
 
-## Vault 접근 경계
-
-vault 라우팅(Automation / SSH / Personal)의 정본은 SKILL.md의 Routing Matrix다. 여기서는 1Password에 실제 보관되는 항목과 SA 접근 경계만 정리한다.
-
-- `Automation` vault item: `github-pat`. (1Password Service Account는 Automation read-only로 `github-pat`을 읽는 주체이며, SA token material 자체는 agenix `.age`에 보관된다 — vault item 아님.)
-- `SSH` vault(#874로 Automation에서 격리): `mac-ssh`(SSH agent), `emergency-ssh` backup copy(ssh key comment는 `emergency-fallback`). `mobile-ssh`는 1Password가 아니라 Termius keychain에 보관되므로 SSH vault에 없다.
-- SA token(Automation read-only)은 SSH vault 접근 불가 → blast radius가 github-pat 한정으로 축소된다(#874).
-
-SSOT: `libraries/constants.nix`의 `onePassword.vaults` / `onePassword.account` / `sshDeviceKeys`.
-
 ## Service Account(SA) 발급 — Mac / MiniPC 격리 SA 2개
 
-호스트별로 별개 SA를 발급해 blast radius를 분리한다 (둘 다 Automation read-only).
-
-- MiniPC SA token → `opnix-service-account-token.age`로 agenix 재암호화 (recipient=`minipcHostOnly`, host key `/etc/ssh/ssh_host_ed25519_key`) → `/run/agenix/opnix-service-account-token` (`root:onepassword-secrets`, `0640`).
-- Mac SA token → `opnix-service-account-token-mac.age`로 재암호화 (recipient=`[constants.sshKeys.macbook]`, Mac user 키 단독, work role 미배포) → `~/.config/op/sa-token-mac` (`0400`, `isDarwin && hostType==personal` 한정).
-- SA는 SSH vault 접근 불가 → SA `op read` 대상은 `op://Automation/github-pat/token` 한정.
-
-host key recipient(`minipcHostOnly`) .age의 rekey는 host private key가 없는 Mac에서 실패하므로, MiniPC/root에서 user key와 host key를 둘 다 `-i`로 넘겨 rekey한다 (secrets.nix 헤더 주석 참조).
-
-SSOT: `secrets/secrets.nix`(L67-78), `modules/shared/programs/secrets/default.nix`, `modules/nixos/programs/opnix/default.nix`.
+SSOT: `secrets/secrets.nix`(`opnix-service-account-token*.age` 선언 주석), `modules/shared/programs/secrets/default.nix`, `modules/nixos/programs/opnix/default.nix`.
 
 ## SA 실제 비밀 조회 상태 점검 — Mac launchd + MiniPC systemd
 
@@ -43,24 +25,7 @@ SSOT: `modules/{darwin,nixos}/programs/opnix-health.nix`, `modules/shared/lib/op
 
 ## Mac 무인 gh 인증 (방식 B: SA token → github-pat per-user temp 캐시)
 
-`gh-pat-mac` (`pkgs.writeShellScriptBin`, PATH 실행 파일):
-
-1. `getconf DARWIN_USER_TEMP_DIR`로 temp dir 획득 (absolute `/` 검증, 아니면 fail-closed `exit 0`).
-2. 캐시 경로 `$_tmp/gh-pat-$(id -u)`.
-3. 캐시 존재 & 720분(12h) 이내 & `ghp_`/`github_pat_` prefix면 캐시 반환.
-4. 아니면 `~/.config/op/sa-token-mac`을 읽어 `OP_SERVICE_ACCOUNT_TOKEN` env로만 전달해 `op read --no-newline op://Automation/github-pat/token` (SA token은 셸 env에 상주시키지 않음).
-5. prefix 검증 통과 시 `umask 077`로 atomic `mv` (디렉토리 `0700` / 파일 `0600`, 재부팅 시 휘발).
-6. stdout 출력.
-
-`gh-auth` (`writeShellScriptBin`): `GH_TOKEN` 미설정 시 `gh-pat-mac`으로 발급·export 후 실제 `gh` exec (발급 실패해도 graceful). `home.shellAliases.gh="gh-auth"`로 라우팅 — shell snapshot이 캡처해 LLM 자동화 셸까지 커버한다(#876).
-
-범위 한계 (F4): rc를 읽지 않는 CI류 `bash -c`는 범위 밖이고, homebrew `gh`가 PATH 최우선이면 shim이 무효가 될 수 있다. op plugin의 gh alias source는 회귀 차단을 위해 제거됨.
-
-SSOT: `modules/shared/programs/shell/darwin.nix`.
-
-### c/codex 런처 — interactive 세션 GH_TOKEN 주입
-
-`mkOrder 1600` 블록의 `c()`/`codex()` 함수(interactive `.zshrc` 전용)는 세션 시작 시 `gh-pat-mac`으로 github-pat을 발급해 성공 시에만 `GH_TOKEN`을 프로세스 한정으로 export한 뒤 런처를 실행한다. `gh` 자체 라우팅은 `gh-auth` wrapper가 별도 담당한다.
+SSOT: `modules/shared/programs/shell/darwin.nix` (`gh-pat-mac`, `gh-auth`, `mkOrder 1600` c/codex 런처).
 
 ## op CLI / op read — vault·item 라우팅
 
@@ -82,19 +47,15 @@ SA 경로(1·2단계)는 서브셸에서 `OP_CONNECT_HOST`/`OP_CONNECT_TOKEN`을
 
 SSOT: `libraries/constants.nix`(onePassword), `modules/shared/programs/shell/default.nix`(op_get), `modules/shared/programs/shell/darwin.nix`(gh 무인).
 
-## SSH device key 운영 (#866 닫힘 — mobile-ssh 단일 공유 키)
+## SSH device key 운영
 
-`constants.sshDeviceKeys`는 SSH 접속 클라이언트 공개키의 정본이다. 대상 호스트의 `authorized_keys`에 등록하며(`mobile-ssh`는 MiniPC + personal Mac, work Mac 미배포), `mac-ssh`는 추가로 Mac SSH agent에 노출된다. agenix 복호화 recipient(`sshKeys`)와는 분리된 개념이다.
-
-- iPhone/iPad는 Termius keychain 동기화로 디바이스별 격리가 불성립 → `iphone-ssh`/`ipad-ssh` 분리 키를 폐기하고 단일 `mobile-ssh` 공유 키로 통합(#866 닫힘). 운영 모델: `mobile-ssh` 공유 키 rotate + Termius 디바이스 해제.
-- `mac-ssh` private key는 1Password SSH vault에 보관(#874로 Automation에서 격리), `agent.toml`이 SSH vault에 바인딩되어 SA token blast radius가 축소된다(SA는 SSH vault `op read` 차단). `mobile-ssh`는 1Password가 아니라 Termius keychain에만 보관된다(공개키는 `sshDeviceKeys`를 통해 MiniPC + personal Mac authorized_keys에 등록, work Mac 미배포).
-- Emergency fallback 운영 키는 `~/.ssh/emergency_ed25519` (`IdentityAgent=none` 독립 fallback), 1Password backup copy는 SSH vault에 보관.
+- 운영 모델: `mobile-ssh` 공유 키 rotate + Termius 디바이스 해제.
 
 SSOT: `libraries/constants.nix`(sshDeviceKeys), `modules/darwin/programs/ssh/default.nix`, `secrets/secrets.nix`.
 
 ## 트러블슈팅 — 1Password 함정 (#1041)
 
-agenix 계열 트러블슈팅은 [troubleshooting.md](troubleshooting.md) 참조. `op read` 비대화형 hang은 #1134로 코드로 해결됨 — 위 "op_get 해석 순서" 참조.
+agenix 계열 트러블슈팅은 [troubleshooting.md](troubleshooting.md) 참조.
 
 ### SA 비밀 조회 실패 알림
 

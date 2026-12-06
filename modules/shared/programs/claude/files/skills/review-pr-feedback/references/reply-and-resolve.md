@@ -150,15 +150,9 @@ follow-up 본문에서 원 코멘트 URL과 `@<author>` 멘션으로 연결한�
 
 ## Multiline body 전송: 안전한 기본 경로와 반례
 
-### 권장 default
+파일은 `mktemp` + `trap` 정리: 고정 경로(`/tmp/reply.md` 등)를 쓰지 말 것. `/tmp`는 world-writable sticky 디렉토리라 다른 프로세스의 파일을 재사용하거나 읽을 위험이 있다.
 
-본문을 shell 확장으로 argv에 싣지 말고, 파일/stdin으로 전달한다.
-
-1. GraphQL file variable: `gh api graphql -F body=@"$BODY_FILE"` — gh가 파일 내용을 읽어 GraphQL String variable로 직렬화. 본문이 argv에 노출되지 않는다.
-2. REST JSON via stdin: `jq -Rs '{body:.}' < "$BODY_FILE" | gh api --input -` — stdin으로만 body가 흐른다. argv 노출 없음.
-3. 파일은 `mktemp` + `trap` 정리: 고정 경로(`/tmp/reply.md` 등)를 쓰지 말 것. `/tmp`는 world-writable sticky 디렉토리라 다른 프로세스의 파일을 재사용하거나 읽을 위험이 있다.
-
-### 반례: REST `-f body="..."` 직접 전달 (PR #399 mishap)
+### 반례: REST `-f body="..."` 직접 전달
 
 ```bash
 # ❌ 이렇게 하지 말 것
@@ -170,8 +164,7 @@ line2"
 `gh api -f body="..."`는 shell에서 이미 확장된 멀티라인 리터럴을 그대로 넘긴다.
 `gh help api`는 `-f/--raw-field`를 "request payload에 static string parameter 추가"로 설명하지만,
 쉘/터미널 문맥에 따라 멀티라인 escaping이 의도와 다르게 처리되거나 엔드포인트별
-기대 payload shape와 어긋날 수 있다. PR #399에서 multiline 답글 한 줄이 리터럴
-이스케이프 상태로 전송된 이슈가 이 패턴이었다.
+기대 payload shape와 어긋날 수 있다.
 multiline/escaping을 명시적으로 통제하려면 본문을 파일/stdin으로만 전달하는
 `jq -Rs '{body:.}' < "$BODY_FILE" | gh api --input -` 또는 `gh api graphql -F body=@"$BODY_FILE"`를
 기본값으로 선호한다. 본문을 shell 확장(`"$BODY"` 같은 변수)으로 argv에 싣지 않는다.
@@ -208,12 +201,3 @@ SKILL.md·다른 reference·Step 7 설명은 모두 이 앵커를 링크로 참�
 | `viewerCanResolve == false` | resolve 권한 없음. 답글만 남기고 사용자에게 수동 resolve 요청. |
 | thread가 outdated (`isOutdated=true`)인데 unresolved | 답글 + resolve는 그대로 가능. Step 2에서 `STALE_REVIEW`로 분류했다면 그 사유를 답글에 남긴다. |
 | 동일 thread에 답글을 여러 개 달아야 함 | 모두 `addPullRequestReviewThreadReply`로 순차 호출 후 최종 resolve. |
-
-## 체크리스트
-
-- [ ] `thread.id`를 Step 1에서 정확히 수집했는가 (Step 6 mutation 입력).
-- [ ] 답글 본문을 `mktemp` 기반 임시 파일에 작성했는가 (`/tmp/reply.md` 같은 고정 경로 미사용).
-- [ ] `addPullRequestReviewThreadReply` 응답의 `comment.id`를 기록했는가 (추적 용도).
-- [ ] `resolveReviewThread` 응답의 `thread.isResolved=true`를 1차 확인했는가.
-- [ ] mutation 응답이 false이거나 필드가 없을 때만 Step 7에서 `isResolved`를 재조회했는가.
-- [ ] retry 1회 후에도 false이면 사용자 보고로 종료했는가.

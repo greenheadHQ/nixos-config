@@ -9,7 +9,6 @@ Atuin 및 Zsh 관련 문제와 해결 방법을 정리합니다.
 - [atuin status가 404 오류 반환](#atuin-status가-404-오류-반환)
 - [Encryption key 불일치로 동기화 실패](#encryption-key-불일치로-동기화-실패)
 - [새 호스트로 encryption key 이관](#새-호스트로-encryption-key-이관)
-- [Atuin daemon 불안정 (deprecated)](#atuin-daemon-불안정-deprecated)
 - [CLI sync (v2)가 last_sync_time 파일 미업데이트](#cli-sync-v2가-last_sync_time-파일-미업데이트)
 - [네트워크 문제로 sync 실패](#네트워크-문제로-sync-실패)
 - [Fuzzy search로 의도치 않은 검색 결과](#fuzzy-search로-의도치-않은-검색-결과)
@@ -59,37 +58,7 @@ ls Documents | grep 한글  # NFC "한글"로 검색
 # NFD로 저장된 경우 매칭 안 됨!
 ```
 
-해결 방법:
-
-1. `setopt COMBINING_CHARS` 추가 (핵심)
-
-zsh 4.3.9부터 도입된 내장 옵션으로, 결합 문자를 기본 문자와 같은 화면 영역에 표시.
-
-```nix
-# modules/shared/programs/shell/default.nix
-programs.zsh = {
-  initContent = lib.mkMerge [
-    (lib.mkBefore ''
-      # macOS NFD 유니코드 결합 문자 처리 (한글 자모 분리, 일본어 dakuten 등)
-      setopt COMBINING_CHARS
-
-      # ... 나머지 설정
-    '')
-  ];
-};
-```
-
-2. autosuggestion 설정 조정 (보조)
-
-```nix
-programs.zsh = {
-  autosuggestion = {
-    enable = true;
-    highlight = "fg=#808080";
-    strategy = [ "history" ];  # completion 제외로 cursor 버그 완화
-  };
-};
-```
+해결 방법(적용됨): `setopt COMBINING_CHARS`는 `modules/shared/programs/shell/darwin.nix`·`nixos.nix`, autosuggestion `strategy = [ "history" ]`는 `modules/shared/programs/shell/default.nix`에 있다.
 
 > 주의: `strategy = [ "history" ]`는 Tab completion 기반 제안을 비활성화함 (한 번도 실행 안 한 명령어는 제안 안 됨).
 
@@ -140,26 +109,7 @@ git commit -m 'fix(qa): [날씨] 날씨 페이지에서 하단 버튼 클릭...'
 
 근본 원인: zsh-autosuggestions 플러그인이 한글(멀티바이트 유니코드) 문자의 너비를 잘못 계산하여 TUI 렌더링이 깨짐. Atuin 자체의 문제가 아님에 주의.
 
-해결 방법: `atuin-clean-kr` 스크립트로 한글 포함 항목 일괄 삭제.
-
-### 사용법
-
-```bash
-# 삭제 대상 미리보기 (처음 20개 표시)
-atuin-clean-kr --dry-run
-
-# 한글 포함 항목 일괄 삭제 (확인 프롬프트 → 자동 백업 → 삭제)
-atuin-clean-kr
-```
-
-스크립트 동작:
-1. DB 경로 결정 (`ATUIN_DB_PATH` 환경변수 → 기본값 `~/.local/share/atuin/history.db`)
-2. 한글 포함 항목 조회 (유니코드: AC00-D7AF, 1100-11FF, 3130-318F)
-3. 0건이면 즉시 종료
-4. `--dry-run`: 총 개수 + 처음 20개 미리보기
-5. 기본 모드: `[y/N]` 확인 → 타임스탬프 백업 → 삭제 → sync 제한 경고
-   - 백업은 열린 연결의 SQLite 온라인 백업 API로 만든다. WAL에만 커밋된 행까지 담긴 단독 사본이라 `-wal` 없이 열 수 있다
-   - 백업이 실패하거나 다른 프로세스가 DB를 잠가 30초 안에 끝나지 않으면 삭제 전에 종료하고, 실패 중 생긴 불완전 사본은 지운다
+해결 방법: `atuin-clean-kr` 스크립트로 한글 포함 항목 일괄 삭제 (`modules/shared/scripts/atuin-clean-kr.py`).
 
 ### `atuin history delete` 서브커맨드 부재 (v18.17.0 기준 여전히 없음)
 
@@ -178,77 +128,6 @@ $ atuin history --help
 - 로컬 전용: 로컬 DB에서만 삭제됩니다. 새 기기 연동 시 서버에서 복원될 수 있습니다
 - 백업 자동 생성: 삭제 전 `history.db.bak.YYYYMMDD-HHMMSS` 형식으로 자동 백업 (수동 정리 필요). 같은 이름이 이미 있으면 덮어쓰지 않고 `-1`, `-2` 같은 번호를 붙인다
 - 재발 방지: 한글이 포함된 명령어(예: git commit 한글 메시지)를 계속 사용하면 다시 쌓임. 근본적 해결은 zsh-autosuggestions 업스트림 패치 필요
-
-### 실행 결과 (2026-01-27)
-
-| 항목 | 값 |
-|------|-----|
-| 삭제 전 히스토리 | 55,172개 |
-| 삭제 대상 | 1,963개 |
-| 삭제 후 히스토리 | 53,210개 |
-
-<details>
-<summary>수동 Python 스크립트 (폴백)</summary>
-
-`atuin-clean-kr`을 사용할 수 없는 환경에서의 수동 삭제 방법:
-
-```bash
-# 1. 반드시 백업 먼저: 본체 파일 cp는 WAL에만 커밋된 행을 놓치므로 SQLite 온라인 백업으로 만든다.
-#    이름은 atuin-clean-kr과 같은 history.db.bak.YYYYMMDD-HHMMSS이고, 같은 이름이 있으면 덮어쓰지 않고 멈춘다.
-#    atuin-clean-kr처럼 잠금을 기다리는 중에도 Ctrl-C로 바로 멈출 수 있고, 다른 프로세스가 DB를 잠가 30초 안에 끝나지 않으면
-#    만들던 백업 파일을 지우고 실패로 끝난다. 원본을 열 수 없을 때도 같다.
-#    원본은 읽기 전용으로 열어, DB 파일이 없으면 새로 만들지 않고 바로 멈춘다.
-# 2. Python 스크립트로 한글 포함 항목 삭제. 1단계와 &&로 이어져 있어 백업이 실패하거나 중단되면 실행되지 않는다.
-python3 - <<'PY' &&
-import os, pathlib, sqlite3, sys, time
-db = os.path.expanduser('~/.local/share/atuin/history.db')
-if not os.path.exists(db):
-    sys.exit(f'DB 파일을 찾을 수 없습니다: {db}')
-bak = f"{db}.bak.{time.strftime('%Y%m%d-%H%M%S')}"
-os.close(os.open(bak, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-deadline = time.monotonic() + 30
-def check(status, remaining, total):
-    if status != sqlite3.SQLITE_DONE and time.monotonic() > deadline:
-        raise sqlite3.OperationalError('30초 안에 끝나지 않음 (다른 프로세스가 DB를 잠그고 있을 수 있음)')
-src = dst = None
-try:
-    src = sqlite3.connect(pathlib.Path(db).as_uri() + '?mode=ro', uri=True, timeout=0)
-    dst = sqlite3.connect(bak)
-    src.backup(dst, pages=1024, progress=check)
-except BaseException:
-    if dst is not None:
-        dst.close()
-    os.unlink(bak)
-    raise
-dst.close()
-src.close()
-print(f'백업 완료: {bak}')
-PY
-python3 -c "
-import sqlite3, re, os
-conn = sqlite3.connect(os.path.expanduser('~/.local/share/atuin/history.db'))
-cur = conn.cursor()
-cur.execute('SELECT id, command FROM history')
-p = re.compile(r'[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]')
-ids = [r[0] for r in cur.fetchall() if p.search(r[1] or '')]
-print(f'삭제 대상: {len(ids)}개')
-for i in ids:
-    cur.execute('DELETE FROM history WHERE id = ?', (i,))
-conn.commit()
-conn.close()
-print('완료')
-"
-```
-
-정규식 매칭 범위:
-
-| 유니코드 범위 | 설명 |
-|---------------|------|
-| `\uAC00-\uD7AF` | 한글 음절 (가~힣) |
-| `\u1100-\u11FF` | 한글 자모 (초성·중성·종성) |
-| `\u3130-\u318F` | 한글 호환 자모 (ㄱ~ㅎ, ㅏ~ㅣ) |
-
-</details>
 
 ---
 
@@ -439,7 +318,7 @@ pub async fn run(...) -> Result<()> {
 }
 ```
 
-해결: 현재는 atuin 내장 `auto_sync` (sync_frequency = 1m)가 동기화를 담당합니다. `com.green.atuin-sync` launchd 에이전트는 삭제되었습니다.
+해결: 현재는 atuin 내장 `auto_sync` (sync_frequency = 1m)가 동기화를 담당합니다.
 
 > 참고: `last_sync_time` 파일이 업데이트되지 않더라도, `atuin doctor` 출력을 통해 실제 동기화 상태를 확인할 수 있습니다.
 
@@ -498,15 +377,7 @@ $ atuin search "media"
 - i: Library
 - a: Data
 
-해결: `search_mode`를 `fulltext`로 변경
-
-```nix
-# modules/shared/programs/shell/default.nix
-programs.atuin.settings = {
-  # ... 기존 설정 ...
-  search_mode = "fulltext";
-};
-```
+해결: `search_mode = "fulltext"` (`modules/shared/programs/shell/default.nix`의 `programs.atuin.settings`에 적용됨)
 
 왜 `fulltext`인가?
 

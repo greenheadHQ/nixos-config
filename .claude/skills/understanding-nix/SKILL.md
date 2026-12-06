@@ -16,41 +16,6 @@ flake 평가, derivation 해석, substituter/빌드 성능, 공통 오류 복구
 
 ## 빠른 참조
 
-### 주요 설정 파일
-
-| 파일 | 용도 |
-|------|------|
-| `flake.nix` | 입력과 출력 정의 (nixpkgs → `nixos-unstable`) |
-| `flake.lock` | 입력 버전 고정 |
-| `modules/shared/configuration.nix` | 공통 Nix 설정 (experimental-features, GC, substituter) |
-| `modules/shared/programs/direnv/default.nix` | direnv + nix-direnv 설정 |
-| `lefthook.yml` | Pre-commit hooks 정의 |
-| `~/.config/nix/nix.conf` | 사용자별 Nix 설정 |
-
-### Flake 명령어
-
-```bash
-nfu                                       # fzf로 input 선택 → update → FOD fix → nrs (권장)
-nfu -a                                    # 모든 input 일괄 업데이트
-nix flake update <input-name>             # raw 갱신 — FOD hash fix가 없어 빌드 실패 위험. nfu 권장
-nix flake check --no-build --all-systems  # flake 평가 오류 검사
-```
-
-### Experimental Features
-
-`experimental-features = nix-command flakes`가 `modules/shared/configuration.nix`에서 시스템 전역 설정됨.
-부트스트랩 전에는 `--extra-experimental-features "nix-command flakes"` 플래그 필요.
-
-### 빌드 속도 최적화
-
-| 방법 | 명령어/설정 | 효과 |
-|------|------------|------|
-| 오프라인 빌드 | `nrs --offline` | Nix substituter 미사용; activation의 외부 설치·조회는 별도 |
-| 병렬 다운로드 | `max-substitution-jobs = 128` | 동시 128개 다운로드 (기본 16) |
-| HTTP 연결 | `http-connections = 50` | 동시 50 연결 (기본 25) |
-| 다운로드 버퍼 | `download-buffer-size = 256 * 1024 * 1024` | 기본 64 MiB → 256 MiB |
-| GitHub 토큰 | `access-tokens = github.com=...` | rate limit 해제 |
-
 ### 에러 디버깅
 
 ```bash
@@ -82,7 +47,7 @@ input 업데이트로 깨진 hash가 빌드 실패로 이어진다. 2번째 호�
 
 ```bash
 echo "use flake" > .envrc    # .envrc 생성 (nixos-config은 이미 커밋됨)
-direnv allow                 # 최초 1회 허용
+direnv allow                 # 최초 1회 허용 (~/Workspace 하위는 whitelist로 자동 허용)
 cd ~/Workspace/nixos-config  # 자동 활성화 (이후 이탈 시 자동 해제)
 ```
 
@@ -93,11 +58,7 @@ cd ~/Workspace/nixos-config  # 자동 활성화 (이후 이탈 시 자동 해제
 
 Hook 실행 명령과 조건은 `lefthook.yml`, staged snapshot과 설치 정책은 [references/features.md](references/features.md#pre-commit-hooks)에서 확인한다.
 
-요약:
-- whole-repo / whole-corpus pre-commit hook은 staged index snapshot에서 실행된다.
-- `gitleaks`는 staged `.gitleaks.toml` / `.gitleaksignore` policy만 사용한다.
-- installed `git commit` 경로는 worktree-local pre-Lefthook guard가 `lefthook.yml` drift와 unsupported merged config surface를 차단한다.
-- hook 실패 시 해당 도구의 PATH·bootstrap·runtime profile 오류를 확인한다. 표준 개발 환경은 `direnv allow` 후 활성화하거나 `nix develop`으로 진입한다.
+- hook 실패 시 해당 도구의 PATH·bootstrap·runtime profile 오류를 확인한다. 표준 개발 환경은 direnv(`~/Workspace` 하위는 whitelist로 자동 허용)로 활성화하거나 `nix develop`으로 진입한다.
 
 ## 자주 발생하는 문제
 

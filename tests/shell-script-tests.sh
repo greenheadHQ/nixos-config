@@ -296,6 +296,10 @@ run_test "nfu FOD failure prevents switch" test_nfu_fod_failure_prevents_switch
 run_test "nfu cores supports system Bash 3.2" test_nfu_cores_supports_system_bash32
 run_test "nix sources use stdenv.hostPlatform predicates" test_nix_sources_use_host_platform_predicates
 run_test "deprecated stdenv predicate scan detects regression" test_deprecated_stdenv_predicate_scan_detects_regression
+run_test "SSH public key literals stay in constants.nix" test_repo_invariant_ssh_public_keys_only_in_constants
+run_test "hardware identifiers stay under hosts/" test_repo_invariant_hardware_identifiers_only_in_hosts
+run_test "fetch_github_release is not called in command substitution" test_repo_invariant_fetch_github_release_not_in_command_substitution
+run_test "repo invariant scans detect regressions" test_repo_invariant_scans_detect_regressions
 run_test "nixos nrs offline force smoke" test_nixos_nrs_offline_force_smoke
 run_test "nixos nrs no-change activates when Codex artifact missing" test_nixos_nrs_no_changes_activates_when_codex_artifact_missing
 run_test "extract_oos_entries filesystem input" test_extract_oos_entries_filesystem_input
@@ -332,6 +336,8 @@ run_test "check-skill-noise follows symlink skill projection" test_check_skill_n
 run_test "check-skill-noise checks description length thresholds" test_check_skill_noise_description_length_thresholds
 run_test "check-skill-noise detects multi-line bold" test_check_skill_noise_multiline_bold_respects_protection
 run_test "check-skill-noise rejects external symlink skill projection" test_check_skill_noise_worktree_rejects_external_symlink
+run_test "check-skill-noise rejects argument tokens in SKILL.md" test_check_skill_noise_rejects_argument_tokens_in_skill_md
+run_test "check-skill-noise rejects broken relative links" test_check_skill_noise_rejects_broken_relative_links
 run_test "warn-skill-consistency ignores managed plugin skill projection" test_warn_skill_consistency_ignores_managed_plugin_skill_projection
 run_test "warn-skill-stale-identifiers detects residual skill doc" test_warn_skill_stale_identifiers_detects_residual_skill_doc
 run_test "warn-skill-stale-identifiers clean pass stays quiet" test_warn_skill_stale_identifiers_clean_pass_stays_quiet
@@ -501,6 +507,9 @@ run_test "session-init-icons startup creates state and context" test_session_ini
 run_test "session-init-icons empty and malformed input noop" test_session_init_icons_hook_empty_and_malformed_input_noop
 run_test "system-bash-guard denies bash write and edit patterns" test_system_bash_guard_hook_denies_bash_write_and_edit_patterns
 run_test "system-bash-guard empty and malformed input noop" test_system_bash_guard_hook_empty_and_malformed_input_noop
+run_test "system-bash-guard denies zsh-incompatible bash expansions" test_system_bash_guard_hook_denies_zsh_incompatible_bash_expansions
+run_test "system-bash-guard denies direct rebuild and sudo proxy probe" test_system_bash_guard_hook_denies_direct_rebuild_and_sudo_proxy_probe
+run_test "system-bash-guard denies ssh to current host" test_system_bash_guard_hook_denies_ssh_to_current_host
 run_test "worktree-path-guard main repo session always allows" test_worktree_path_guard_main_repo_session_always_allows
 run_test "worktree-path-guard denies main repo file from worktree" test_worktree_path_guard_denies_main_repo_file_from_worktree
 run_test "worktree-path-guard allows own worktree file" test_worktree_path_guard_allows_own_worktree_file

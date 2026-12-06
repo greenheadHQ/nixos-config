@@ -2,11 +2,9 @@
 
 ## 같은 cwd의 unmanaged 서버 정리
 
-`claude-rc` 관리 밖에서 띄운 `claude remote-control` 서버가 같은 디렉토리에서 아직 떠 있으면
-`claude-rc-maint`는 `unmanaged-server-present`로 기동을 거부한다. 같은 디렉토리에 두 번째 서버를
-띄우면 중복 환경과 비활성 목록 항목이 생길 수 있으므로, 이 거부는 유지한다.
-`find_bridge_pids_for_path`는 모호한 후보도 새 기동을 막는 쪽으로 판정한다. 그 후보 판정만으로
-종료 대상을 확정하지 않고, 아래에서 실제 argv 경계·cwd·실행 파일·관리 상태를 확인한다.
+같은 디렉토리에 두 번째 서버를 띄우면 중복 환경과 비활성 목록 항목이 생길 수 있으므로,
+`unmanaged-server-present` 기동 거부는 유지한다. 기동 차단용 후보 판정만으로 종료 대상을 확정하지
+않고, 아래에서 실제 argv 경계·cwd·실행 파일·관리 상태를 확인한다.
 
 아래 명령은 이 저장소 루트에서 `nix develop --command bash`로 연 Bash 셸에서 실행한다. argv는 배포된
 래퍼가 사용하는 `claude-rc-pid-argv` helper로 읽는다. 이 helper는 일반 PATH에 노출되지 않을 수

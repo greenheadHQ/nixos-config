@@ -4,25 +4,7 @@
 
 ## Step 5 — 등록 및 확인
 
-Step 5는 두 하위 단계로 진행한다. 진행/차단 규칙은 아래 매트릭스 하나로 통합한다 — 각 세부 단계의 실패 처리는 이 표를 참조한다.
-
-진행 상태 매트릭스
-
-| 상태 (Step 5 출력) | Step 5-B 진행 | Step 6 진행 | 사용자/운영자 보고 의무 |
-|--------------------|---------------|-------------|--------------------------|
-| Step 5-A `gh issue create` 실패 (`ERROR:` + `ISSUE_URL` 미반환) | 차단 | 차단 | 원격 게시 여부 확인 전 재시도 금지, 본문 보존 후 `exit 1` |
-| Step 5-A nonzero 종료와 함께 URL 반환 | 원격 게시 확인 후 진행 | 원격 게시 확인 후 진행 | 첨부 일부 실패 가능성 보고, 기존 URL 재사용 |
-| Step 5-A URL validation 실패 (반환값이 `https://github.com/.../issues/N` 형식 아님) | 차단 | 차단 | `ERROR:` + 원격 게시 여부 확인 |
-| Step 5-A 성공 + `--parent` 미지정 | Skip (실행 안 됨) | 진행 | `ISSUE_URL`만 출력 (기존 경로, `SUBISSUE_STATUS` 토큰 없음) |
-| Step 5-B `SUBISSUE_STATUS=LINKED` | — | 진행 | 성공 로그 |
-| Step 5-B `SUBISSUE_STATUS=FAILED_ID_LOOKUP` | — | 진행 | `SUBISSUE_STATUS` 토큰을 최종 응답에 포함, 재시도 명령 명시 |
-| Step 5-B `SUBISSUE_STATUS=FAILED_POST` | — | 진행 | 동일 |
-
-`SUBISSUE_STATUS`의 전달 경로는 `/create-issue`의 최종 응답(사용자에게 출력되는 마지막 메시지) 에 명시하는 것으로 scope을 닫는다. Step 6의 `/write-handoff` 호출은 `<ISSUE_URL>`만 전달하므로 `SUBISSUE_STATUS`는 handoff body에 전달되지 않는다 — 운영자는 `/create-issue` 최종 응답의 토큰을 보고 재시도 여부를 판단한다.
-
 ### Step 5-A — 이슈 등록
-
-실패 시 진행 차단 정책은 위 진행 상태 매트릭스 참조.
 
 1. 제목·본문·라벨을 검토한다. 기존 요청으로 게시가 승인되었으면 진행하고, 게시 대상이나 작업 내용이 불명확할 때만 필요한 판단을 묻는다.
 2. 명시적 이미지·영상이 있으면 [공식 첨부 절차](../../attaching-github-media/SKILL.md)에 따라 본문 참조를 준비하고 아래 `ATTACH_ARGS`를 `(--attach "<파일>")`로 채운다. 첨부가 없으면 빈 배열을 유지한다.
@@ -100,10 +82,7 @@ Step 5는 두 하위 단계로 진행한다. 진행/차단 규칙은 아래 매�
      echo "첨부 복구를 마친 뒤 보존 본문 파일과 빈 ISSUE_BODY_DIR을 정리한다."
    fi
    ```
-4. 위 명령은 대상 저장소의 URL 형식과 원격 게시를 검증한다. nonzero 종료라도 게시가 확인되면 기존 URL로 후속 단계를 계속하고, [첨부 재시도 규칙](../../attaching-github-media/SKILL.md#실패와-재시도)에 따라 누락 첨부만 처리한다. 보존 본문은 복구 후 정리한다. 형식 불일치·원격 조회 실패는 본문을 보존하고 중단한다.
 
 ## Step 6 — LLM 이행 가이드 연계
-
-진입 가드: 위 Step 5 진행 상태 매트릭스의 "Step 6 진행" 열을 따른다. 요약하면 유효한 URL의 원격 게시가 확인되지 않은 Step 5-A는 Step 6 차단, Step 5-B `SUBISSUE_STATUS` 부분 실패는 Step 6 진행 허용. 존재하지 않는 이슈 번호로 `/write-handoff`를 호출하면 handoff comment가 엉뚱한 곳에 게시되거나 오류로 중단되므로 전자의 차단이 필수다.
 
 이행 가이드가 이미 요청된 경우 `/write-handoff <생성된 ISSUE_URL>`로 이어간다. 요청되지 않았다면 이슈 URL을 반환하고 종료한다. 이후 사용자가 요청하면 같은 URL을 전달한다. bare 번호 대신 확인된 URL을 사용한다.

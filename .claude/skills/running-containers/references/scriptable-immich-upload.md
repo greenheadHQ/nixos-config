@@ -143,55 +143,11 @@ curl -X POST "https://immich.greenhead.dev/api/albums" \
 
 ## 경로 변환 규칙
 
-| Immich API 반환 경로 | 호스트 접근 경로 |
-|---------------------|-----------------|
-| `/usr/src/app/upload/upload/...` | `/var/lib/docker-data/immich/upload-cache/...` |
-
-이 변환은 Immich의 볼륨 매핑에 기반합니다:
-```nix
-volumes = [
-  "${dockerData}/immich/upload-cache:/usr/src/app/upload/upload"
-];
-```
+기준: `modules/nixos/programs/docker/immich.nix`의 `immich-server` volumes. 스크립트는 `containerPrefix`·`hostPrefix`로 변환한다.
 
 ## 자동 삭제 설정
 
-NixOS에서 "Claude Code Temp" 앨범의 모든 이미지를 매일 삭제합니다.
-
-### 활성화
-
-```nix
-# modules/nixos/configuration.nix
-homeserver.immichCleanup.enable = true;
-homeserver.immichCleanup.albumName = "Claude Code Temp";  # 기본값
-```
-
-### 관련 파일
-
-| 파일 | 역할 |
-|------|------|
-| `modules/nixos/options/homeserver.nix` | mkOption 정의 |
-| `modules/nixos/programs/immich-cleanup/default.nix` | systemd service + timer |
-| `modules/nixos/programs/immich-cleanup/files/cleanup-script.sh` | 삭제 스크립트 |
-| `secrets/immich-api-key.age` | Immich API 키 (agenix) |
-| `secrets/pushover-immich.age` | Pushover 알림 (agenix) |
-
-### 동작 방식
-
-- 스케줄: 매일 07:00 KST (systemd timer)
-- 대상: `albumName` 앨범의 모든 이미지
-- 삭제 방식: Immich API `force=true` (휴지통 우회)
-- 알림: Pushover로 삭제 결과 전송
-
-### 알림 케이스
-
-| 상황 | 메시지 | 우선순위 |
-|------|--------|----------|
-| 앨범 없음 | "'앨범명' 앨범이 없습니다. 설정 확인 필요" | 높음 |
-| API 연결 실패 | "Immich API 연결 실패" | 높음 |
-| 삭제할 이미지 없음 | "삭제할 이미지가 없습니다" | 낮음 |
-| 삭제 완료 | "N개 이미지 삭제됨" | 낮음 |
-| 부분 실패 | "N개 삭제, M개 실패" | 높음 |
+본체: `modules/nixos/programs/immich-cleanup/` (옵션 `homeserver.immichCleanup`).
 
 ### 수동 실행
 

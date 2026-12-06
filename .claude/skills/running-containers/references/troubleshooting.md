@@ -4,26 +4,9 @@
 
 ### immich OOM으로 인한 시스템 불안정
 
-날짜: 2026-01-21
-
-증상: miniPC에 Tailscale SSH 접속 불가, 시스템 응답 없음. 모니터 확인 시 OOM 로그 대량 출력:
-
-```
-Memory cgroup out of memory: Killed process 93379 (immich) total-vm:28522012kB
-Memory cgroup out of memory: Killed process 94003 (immich) total-vm:28810952kB
-...
-```
-
 원인:
 
 immich-ml 컨테이너가 OpenVINO 버전 (`ghcr.io/immich-app/immich-machine-learning:release-openvino`)을 사용 중이었음. OpenVINO ML 모델은 메모리를 많이 사용하여 4GB 제한을 초과 → OOM Killer 작동 → 컨테이너 재시작 → 다시 OOM → 무한 루프.
-
-| 컨테이너 | 메모리 제한 | 실제 요구량 (OpenVINO) |
-|----------|-----------|---------------------|
-| immich-ml | 4GB | 6GB+ |
-| immich-server | 4GB | 적정 |
-
-이 과정에서 tailscaled 등 다른 서비스도 영향을 받아 시스템 전체가 불안정해짐.
 
 해결:
 
@@ -32,31 +15,6 @@ immich-ml 컨테이너가 OpenVINO 버전 (`ghcr.io/immich-app/immich-machine-le
 sudo systemctl stop podman-immich-server podman-immich-ml podman-immich-postgres podman-immich-redis
 sudo systemctl restart tailscaled
 ```
-
-2. 영구 해결 - OpenVINO 대신 일반 이미지 사용 (당시 config — 이후 rolling `:release`에서 pinned tag로 전환됨, 현재 태그는 `immich.nix` 참조):
-```nix
-# modules/nixos/programs/docker/immich.nix
-virtualisation.oci-containers.containers.immich-ml = {
-  image = "ghcr.io/immich-app/immich-machine-learning:release";  # openvino 제거
-  extraOptions = [
-    "--memory=2g"      # 4g에서 2g로 감소
-    "--memory-swap=3g"
-    # GPU 관련 옵션 제거
-  ];
-};
-```
-
-변경 전후 비교:
-
-| 항목 | 변경 전 (OpenVINO) | 변경 후 (CPU) |
-|------|-------------------|--------------|
-| 이미지 | `release-openvino` | `release` |
-| 메모리 | 4GB | 2GB |
-| GPU | `/dev/dri` 사용 | 미사용 |
-| ML 속도 | 빠름 | 느림 (허용 가능) |
-| 안정성 | OOM 위험 | 안정적 |
-
-적용 상태: 완료 (커밋: `eb65449`, 2026-01-21)
 
 교훈:
 
@@ -67,11 +25,9 @@ virtualisation.oci-containers.containers.immich-ml = {
 sudo podman stats --no-stream
 ```
 
-### Tailscale IP 바인딩 부팅 순서 이슈 (히스토리)
+### Tailscale IP 바인딩 부팅 순서 이슈
 
-날짜: 2026-01-21
-
-과거 증상: 컨테이너가 Tailscale IP(`100.x.x.x`)에 직접 바인딩되던 시점에, 부팅 직후 IP 할당 타이밍 문제로 서비스가 실패:
+증상: 부팅 직후 IP 할당 타이밍 문제로 서비스가 실패:
 
 ```
 bind: cannot assign requested address
@@ -81,19 +37,6 @@ bind: cannot assign requested address
 
 `tailscaled.service`가 started 상태여도 Tailscale IP가 실제 인터페이스에 준비되기 전일 수 있습니다.
 그래서 단순 `after = [ "tailscaled.service" ]`만으로는 충분하지 않았습니다.
-
-현재 상태 (2026-02 기준):
-
-- Immich/Uptime Kuma/Copyparty는 `127.0.0.1` 바인딩으로 전환됨
-- 외부 접근은 Caddy가 Tailscale IP(`443`)에서 reverse proxy
-- 따라서 위 컨테이너들은 더 이상 Tailscale IP 직접 바인딩 실패를 겪지 않음
-
-여전히 Tailscale 대기가 필요한 곳:
-
-| 서비스 | 이유 |
-|------|------|
-| `caddy.service` | Tailscale IP에 직접 bind |
-| `immich-cleanup`/`immich-version-check` 등 | 외부 네트워크 의존 작업 전 준비 대기 |
 
 공통 대기 로직은 `modules/nixos/lib/tailscale-wait.nix`를 사용합니다.
 
@@ -109,8 +52,6 @@ systemctl status caddy
 ```
 
 ### Scriptable 공유 시트에서 스크립트 실행 시 무반응
-
-날짜: 2026-02-03
 
 증상: Scriptable 스크립트를 사진 앱 → 공유 → Scriptable로 실행하면 아무 알림이나 팝업이 표시되지 않음. 앱 내에서 직접 실행하면 정상 작동.
 
@@ -132,8 +73,6 @@ Scriptable 스크립트 설정에서 Share Sheet Inputs의 Images만 체크한 �
 ---
 
 ### Claude Code Read 도구 이미지 처리 실패
-
-날짜: 2026-02-03
 
 증상: Immich에 업로드된 이미지를 Claude Code Read 도구로 읽으려고 할 때 에러 발생:
 
@@ -172,8 +111,6 @@ file /path/to/image.png
 
 ### Redis RDB 저장 실패 (Permission denied)
 
-날짜: 2026-01-23
-
 증상:
 
 1. Redis 로그에서 Permission denied 에러:
@@ -194,29 +131,9 @@ writes if RDB snapshotting fails (stop-writes-on-bgsave-error option).
    - "메타데이터 갱신", "썸네일 재생성" 등 버튼 클릭 시 500 에러
    - 에러 메시지: "Failed to run asset jobs (Immich Server Error)"
 
-원인:
-
-| 항목 | 설정값 | 문제 |
-|------|--------|------|
-| 디렉토리 소유자 | root:root (755) | Redis 사용자가 쓰기 불가 |
-| Redis 실행 사용자 | UID 999, GID 1000 | 디렉토리에 쓰기 권한 없음 |
-| tmpfiles.rules | `0755 root root` | 잘못된 주석 "Redis는 root로 충분" |
-| stop-writes-on-bgsave-error | yes (기본값) | RDB 저장 실패 시 쓰기 차단 |
-
-Redis의 `stop-writes-on-bgsave-error=yes` 옵션으로 인해, RDB 저장 실패 시 데이터 일관성 보호를 위해 모든 쓰기 작업이 차단됨. 이로 인해 Immich의 Job Queue 추가가 실패하여 웹 UI의 모든 Job 관련 기능이 작동하지 않음.
-
 해결:
 
-Redis 볼륨 마운트 완전 제거 (공식 Immich 설정과 동일):
-
-1. `immich.nix`에서 tmpfiles.rules의 redis 디렉토리 제거
-2. `immich.nix`에서 Redis 컨테이너의 volumes 제거
-
-```nix
-# 삭제할 라인들:
-"d ${dockerDataPath}/immich/redis 0755 root root -"
-volumes = [ "${dockerDataPath}/immich/redis:/data" ];
-```
+Redis 볼륨 마운트 완전 제거 (공식 Immich 설정과 동일)
 
 이유:
 
@@ -224,8 +141,6 @@ volumes = [ "${dockerDataPath}/immich/redis:/data" ];
 - 공식 Immich docker-compose에서도 Redis 볼륨 없음
 - 원본 사진/동영상, PostgreSQL 데이터는 영향 없음
 - Job Queue 손실 시 웹 UI에서 재생성 버튼으로 복구 가능
-
-적용 상태: 완료 (커밋: `8840d14`, 2026-01-23)
 
 검증:
 
@@ -249,97 +164,7 @@ sudo podman exec immich-redis redis-cli SET test "hello"
 
 ## NixOS systemd 설정
 
-### ConditionPathExists가 무시되는 문제
-
-날짜: 2026-02-04
-
-증상: systemd 로그에서 경고 메시지:
-
-```
-Unknown key 'ConditionPathExists' in section [Service], ignoring.
-```
-
-원인:
-
-`ConditionPathExists`를 `serviceConfig`에 넣었으나, 이 옵션은 `[Unit]` 섹션에 속함.
-
-```nix
-# 잘못된 설정
-serviceConfig = {
-  ConditionPathExists = [ ... ];  # ❌ [Service] 섹션으로 생성됨
-};
-```
-
-해결:
-
-`unitConfig`에 설정:
-
-```nix
-# 올바른 설정
-unitConfig = {
-  ConditionPathExists = [
-    "/run/agenix/immich-api-key"
-    "/run/agenix/pushover-immich"
-  ];
-};
-```
-
-교훈:
-
-| NixOS 어트리뷰트 | systemd 섹션 | 용도 |
-|-----------------|-------------|------|
-| `unitConfig` | `[Unit]` | 조건, 의존성 등 |
-| `serviceConfig` | `[Service]` | 실행 설정, 환경변수 등 |
-
----
-
-### 환경변수에 공백이 있으면 분리되는 문제
-
-날짜: 2026-02-04
-
-증상: systemd 로그에서 경고 메시지:
-
-```
-Invalid environment assignment, ignoring: Code
-Invalid environment assignment, ignoring: Temp
-```
-
-환경변수 `ALBUM_NAME="Claude Code Temp"`가 "Claude", "Code", "Temp"로 분리됨.
-
-원인:
-
-`serviceConfig.Environment` 리스트 사용 시 공백 처리 문제:
-
-```nix
-# 잘못된 설정
-serviceConfig.Environment = [
-  "ALBUM_NAME=${cfg.albumName}"  # ❌ 공백이 분리됨
-];
-```
-
-해결:
-
-`environment` 어트리뷰트 셋 사용:
-
-```nix
-# 올바른 설정
-environment = {
-  ALBUM_NAME = cfg.albumName;  # ✅ NixOS가 자동으로 처리
-};
-```
-
-교훈:
-
-| 방식 | 공백 처리 | 권장 |
-|------|----------|------|
-| `serviceConfig.Environment` | 수동 이스케이프 필요 | ❌ |
-| `environment` | 자동 처리 | ✅ |
-
----
-
 ### agenix 시크릿 파일 형식 주의
-
-날짜: 2026-02-04
 
 증상: API 호출 시 401 Unauthorized:
 

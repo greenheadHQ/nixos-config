@@ -149,56 +149,7 @@ Please ensure that `system.primaryUser` is set to the name of an existing user.
 
 ## killall cfprefsd로 인한 스크롤 방향 롤백
 
-증상: `darwin-rebuild switch` 후 스크롤 방향이 "자연스러운 스크롤"로 변경됨 (설정은 비활성화했는데)
-
-원인: activation script에서 `killall cfprefsd` 실행 시 발생하는 타이밍 문제
-
-```
-1. killall cfprefsd 실행
-   ↓
-2. CFPreferences 데몬 종료 → 모든 사용자 설정 캐시 플러시
-   ↓
-3. 시스템이 자동으로 cfprefsd 재시작
-   ↓
-4. 재시작된 cfprefsd가 plist에서 설정 다시 로드
-   ↓
-5. nix-darwin의 새 설정과 기존 설정 간 타이밍 충돌
-   ↓
-6. 일부 설정(스크롤 방향)이 기본값으로 롤백
-```
-
-해결: `activateSettings -u` 실행 후 스크롤 방향을 명시적으로 재설정
-
-```nix
-# X 문제가 되는 코드: activateSettings만 사용
-system.activationScripts.postActivation.text = ''
-  /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
-'';
-
-# O 권장: cfprefsd kill → activateSettings → 스크롤 방향 재설정
-system.activationScripts.postActivation.text = ''
-  # symbolic hotkeys를 ${asUser} defaults write -dict-add로 작성한 뒤...
-
-  # cfprefsd kill로 디스크 plist에서 강제 재읽기
-  killall cfprefsd 2>/dev/null || true
-  sleep 1
-
-  # 키보드 단축키 등 설정 즉시 적용
-  /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
-
-  # activateSettings가 스크롤 방향을 롤백시키므로 명시적으로 재설정
-  # postActivation은 root 컨텍스트로 실행되므로 asUser 없이 쓰면 대상 사용자 대신
-  # root의 전역 환경설정에 기록된다 (#1400) — symbolic hotkeys와 동일하게 asUser로 전환
-  ${asUser} defaults write -g com.apple.swipescrolldirection -bool false
-'';
-```
-
-핵심:
-- `activateSettings -u`: 키보드 단축키 등 설정을 즉시 반영 (재시작/로그아웃 불필요)
-- 단, 스크롤 방향을 롤백시키는 부작용이 있음
-- 해결: `activateSettings` 직후 `defaults write`로 스크롤 방향 재설정
-- `killall cfprefsd`는 postActivation에서 `defaults write -dict-add` → `cfprefsd kill` → `activateSettings` 순서로 사용해야 함. 단독 사용 또는 `activateSettings` 없이 사용하면 설정 롤백 위험
-- postActivation 전체가 root 컨텍스트로 실행되므로, 이 스크롤 방향 재설정에도 `modules/darwin/configuration.nix`에 정의된 `asUser` helper(같은 파일의 symbolic hotkeys 항목이 쓰는 것과 동일한 정의)로 대상 사용자로 전환해야 함. 전환 없이 쓰면 root의 전역 환경설정에 기록되어 로그인 사용자의 값은 복구되지 않음 (#1400)
+예방 코드: `modules/darwin/configuration.nix`의 `system.activationScripts.postActivation` (`tests/eval-tests.nix` Test D36이 순서 고정).
 
 임시 복구 (이미 발생한 경우):
 
@@ -212,8 +163,6 @@ defaults write -g com.apple.swipescrolldirection -bool false
 ---
 
 ## nrs 실행 시 빌드 없이 즉시 종료됨
-
-> 발생 시점: 2026-01-15
 
 증상: `nrs` 명령 실행 시 launchd 에이전트 정리 메시지만 출력되고, `darwin-rebuild`가 실행되지 않고 즉시 종료됨.
 
@@ -339,7 +288,7 @@ nrs
 2단계가 "보존" 메시지를 출력했다면 그 label은 여전히 booted 상태일 수 있습니다.
 `launchctl list | grep <label>`로 실제 상태를 확인하고, 원인을 해소한 뒤 재시도하세요.
 
-예방: `nrs` alias 사용 시 자동으로 에이전트를 정리합니다. `nrs` 정리는 `com.green.*`와 `com.greenhead.*`를 모두 동적으로 처리하므로, 위 수동 절차는 `nrs` 자체가 실패할 때만 사용합니다.
+`nrs` 정리는 `com.green.*`와 `com.greenhead.*`를 모두 동적으로 처리하므로, 위 수동 절차는 `nrs` 자체가 실패할 때만 사용합니다.
 
 ---
 
@@ -361,20 +310,7 @@ nrs
 killall Hammerspoon && open -a Hammerspoon
 ```
 
-예방: `nrs` alias 사용 시 darwin-rebuild 완료 후 자동으로 Hammerspoon을 재시작합니다.
-
-```bash
-# modules/darwin/scripts/nrs.sh (일부)
-restart_hammerspoon() {
-    log_info "🔄 Restarting Hammerspoon..."
-    if pgrep -x "Hammerspoon" > /dev/null; then
-        killall Hammerspoon 2>/dev/null || true
-        sleep 1
-    fi
-    open -a Hammerspoon
-    log_info "  ✓ Hammerspoon restarted"
-}
-```
+예방 코드: `modules/darwin/scripts/nrs.sh`의 `restart_hammerspoon`.
 
 ---
 

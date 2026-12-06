@@ -71,6 +71,16 @@ mdls -name kMDItemCFBundleIdentifier ~/Applications/Home\ Manager\ Apps/Visual\ 
 # 불일치 시 modules/darwin/programs/vscode/default.nix의 vscodeBundleId 수정
 ```
 
+### 파일 기본 앱 연결 (duti) 확인
+
+```bash
+# 특정 확장자의 기본 앱 확인
+duti -x txt
+# 예상 출력: Visual Studio Code.app
+```
+
+> 참고: `.html`, `.htm` 확장자는 Safari가 시스템 수준에서 보호하므로 설정 불가.
+
 ### vscode:// 링크 클릭이 VSCode가 아닌 Finder로 열림
 
 증상: statusline 등에서 `vscode://` 링크를 클릭했는데 VSCode가 열리지 않고 Finder나 다른 fallback 핸들러가 실행됨.

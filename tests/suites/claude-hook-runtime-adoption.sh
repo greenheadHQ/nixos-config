@@ -352,6 +352,100 @@ test_system_bash_guard_hook_denies_bash_write_and_edit_patterns() {
   assert_contains "$out" '"permissionDecision": "deny"'
 }
 
+_chra_bash_guard_decision() {
+  # $1 = Bash tool command. stdout: deny | allow
+  local input out
+  input=$(jq -n --arg cmd "$1" '{tool_name:"Bash",tool_input:{command:$cmd}}')
+  out=$(_chra_run_hook "system-bash-guard.sh" "$input")
+  if [[ "$out" == *'"permissionDecision": "deny"'* ]]; then echo deny; else echo allow; fi
+}
+
+_chra_assert_bash_guard() {
+  local expected="$1" cmd got
+  shift
+  for cmd in "$@"; do
+    got=$(_chra_bash_guard_decision "$cmd")
+    [[ "$got" == "$expected" ]] || fail "system-bash-guard expected $expected, got $got: $cmd"
+  done
+}
+
+test_system_bash_guard_hook_denies_zsh_incompatible_bash_expansions() {
+  # Bash tool의 inline 명령은 zsh가 해석한다. zsh가 확장하는 위치의 bash 전용 확장만 막는다.
+  _chra_assert_bash_guard deny \
+    'v=ab; echo ${v^^}' \
+    'echo "${name,,}"' \
+    'echo ${v^} ${v,}' \
+    'for k in "${!arr[@]}"; do echo $k; done' \
+    'echo ${!var}' \
+    'bash -c "echo ${v^^}"' \
+    $'cat <<EOF\n${v^^}\nEOF'
+  _chra_assert_bash_guard allow \
+    "bash -c 'echo \${v^^}'" \
+    $'bash <<\'EOF\'\nv=ab; echo ${v^^} ${!x}\nEOF' \
+    $'cat > x.sh <<"EOF"\necho ${v,,}\nEOF' \
+    'echo \${v^^} "${v:-a,b}" ${(U)v} ${(k)arr} ${(P)var} ${v/a/^}' \
+    "grep -n '\${!' file.sh" \
+    'echo ${arr[@]} ${#arr[@]} ${v:0:1}'
+}
+
+test_system_bash_guard_hook_denies_direct_rebuild_and_sudo_proxy_probe() {
+  _chra_assert_bash_guard deny \
+    'sudo darwin-rebuild switch --flake .' \
+    'cd x && darwin-rebuild build --flake .' \
+    'sudo -n /run/current-system/sw/bin/darwin-rebuild switch' \
+    'nixos-rebuild switch' \
+    'sudo -n true' \
+    'sudo -n true && nrs' \
+    'darwin-rebuild --flake . switch' \
+    'sudo nixos-rebuild --flake .#greenhead-minipc switch' \
+    'sudo -u root darwin-rebuild switch' \
+    'sudo -uroot -E darwin-rebuild --flake . switch' \
+    'sudo --user=root nixos-rebuild boot --flake .' \
+    'FOO=1 env BAR=2 darwin-rebuild switch' \
+    'sudo env PATH=/x /run/current-system/sw/bin/darwin-rebuild --flake . switch' \
+    'cd repo; nixos-rebuild --fast --flake .#h test'
+  # sudo 목록 조회는 적용 규칙을 확인하는 진단이라 통과해야 한다.
+  _chra_assert_bash_guard allow \
+    'sudo -n -ll /run/current-system/sw/bin/darwin-rebuild switch' \
+    'sudo -n -l darwin-rebuild switch' \
+    'sudo -nll darwin-rebuild --flake . switch' \
+    'grep -rn "darwin-rebuild switch" modules' \
+    'echo darwin-rebuild --flake . switch' \
+    'darwin-rebuild --help' \
+    'nixos-rebuild list-generations' \
+    'nrs' \
+    'sudo -n -ll true'
+}
+
+test_system_bash_guard_hook_denies_ssh_to_current_host() {
+  local self other
+  case "$(uname -s)" in
+    Darwin) self=mac other=minipc ;;
+    Linux) self=minipc other=mac ;;
+    *) return 0 ;;
+  esac
+  _chra_assert_bash_guard deny \
+    "ssh $self" \
+    "ssh -o BatchMode=yes $self \"ls\"" \
+    "cd /tmp && ssh $self hostname" \
+    "ssh user@$self" \
+    "ssh greenhead@$self hostname" \
+    "ssh -p 22 -i ~/.ssh/id user@$self 'ls'" \
+    "ssh -tt -l greenhead $self" \
+    "ssh -p22 $self" \
+    "ssh ssh://user@$self:22" \
+    "ssh \"$self\" hostname" \
+    "FOO=1 ssh $self"
+  _chra_assert_bash_guard allow \
+    "ssh $other hostname" \
+    "ssh user@$other hostname" \
+    "ssh -l $self $other" \
+    "ssh $other \"ssh $self hostname\"" \
+    "ssh ${self}book" \
+    "ssh user@${self}book" \
+    "man ssh; echo $self"
+}
+
 test_system_bash_guard_hook_empty_and_malformed_input_noop() {
   local out
   out=$(_chra_run_hook "system-bash-guard.sh" "")

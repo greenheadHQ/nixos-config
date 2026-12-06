@@ -4,59 +4,12 @@ Git 관련 문제와 해결 방법을 정리합니다.
 
 ## 목차
 
-- [lazygit에서 delta side-by-side 오버라이드가 안 됨](#lazygit에서-delta-side-by-side-오버라이드가-안-됨)
 - [비대화형 SSH에서 side-by-side가 비활성화되지 않음](#비대화형-ssh에서-side-by-side가-비활성화되지-않음)
 - [iOS SSH 앱에서 delta 마우스 스크롤이 안 됨](#ios-ssh-앱에서-delta-마우스-스크롤이-안-됨)
 - [lazygit config.yml permission denied](#lazygit-configyml-permission-denied)
 - [delta가 적용되지 않음](#delta가-적용되지-않음)
 - [~/.gitconfig과 Home Manager 설정이 충돌함](#gitconfig과-home-manager-설정이-충돌함)
 - [git commit 시 Author identity unknown](#git-commit-시-author-identity-unknown)
-
----
-
-## lazygit에서 delta side-by-side 오버라이드가 안 됨
-
-증상: lazygit에서 delta를 pager로 설정했는데, `[delta "lazygit"]` feature로 `side-by-side = false`를 지정해도 side-by-side가 계속 활성화됨
-
-원인: delta의 우선순위 구조 때문.
-
-```text
-우선순위 (높→낮):
-1. [delta] 기본 섹션 (gitconfig)
-2. 환경변수 (DELTA_FEATURES)
-3. CLI 플래그
-4. feature 섹션 ([delta "feature-name"])
-```
-
-`[delta]` 기본 섹션에 `side-by-side = true`가 있으면 어떤 방법으로도 오버라이드 불가:
-- `--side-by-side=false` → boolean 플래그라 `=false` 문법 미지원
-- `--features lazygit` → feature가 기본 섹션보다 우선순위 낮음
-- `DELTA_FEATURES=+` → 기본 섹션 설정은 영향받지 않음
-
-해결: `side-by-side`와 `navigate`를 `[delta]`에서 feature로 분리
-
-```nix
-# git/default.nix — 기본 섹션에서 제거하고 feature로 이동
-programs.delta.options = {
-  dark = true;
-  line-numbers = true;
-  features = "interactive";  # side-by-side, navigate를 feature에 위임
-};
-
-programs.git.settings."delta \"interactive\"" = {
-  side-by-side = true;
-  navigate = true;
-};
-```
-
-```nix
-# lazygit/default.nix — DELTA_FEATURES=""로 feature 리셋
-command = "env DELTA_FEATURES= delta --paging=never";
-```
-
-`DELTA_FEATURES=` (빈 문자열)은 gitconfig의 `features = interactive` 설정을 오버라이드하여 빈 feature 리스트로 대체합니다.
-
-> 주의: `DELTA_FEATURES=+` (플러스)는 동작하지 않음. 빈 문자열(`""`)만 feature를 리셋함.
 
 ---
 
@@ -75,13 +28,6 @@ echo ${DELTA_FEATURES+SET}       # 출력 없으면 DELTA_FEATURES 미설정
 ```
 
 해결: `.zshenv`에서 `DELTA_FEATURES=""` 기본값 설정
-
-```nix
-# modules/shared/programs/shell/default.nix — envExtra (.zshenv)
-export DELTA_FEATURES=""
-```
-
-`.zshenv`는 모든 zsh 호출(대화형/비대화형)에서 소싱되므로, 비대화형 셸에서도 side-by-side가 비활성화됩니다. 대화형 셸에서는 `.zshrc`의 precmd 훅이 터미널 너비에 따라 동적으로 오버라이드합니다.
 
 ---
 
@@ -154,21 +100,6 @@ git config --get core.pager
 # 비어있으면 문제
 ```
 
-해결: `enableGitIntegration = true` 추가
-
-```nix
-# modules/shared/programs/git/default.nix
-programs.delta = {
-  enable = true;
-  enableGitIntegration = true;  # 이 줄이 필수!
-  options = {
-    dark = true;
-    line-numbers = true;
-    features = "interactive";
-  };
-};
-```
-
 > 참고: `programs.delta`는 `programs.git`과 별도 모듈입니다. 이전에는 `programs.git.delta`였지만, 현재는 분리되었습니다.
 
 ---
@@ -181,9 +112,9 @@ programs.delta = {
 
 | 우선순위 | 경로 | 설명 |
 |---------|------|------|
-| 1 | `~/.gitconfig` | 수동 관리 (존재하면 읽음) |
-| 2 | `~/.config/git/config` | Home Manager 관리 |
-| 3 | `.git/config` | 프로젝트별 로컬 |
+| 1 | `.git/config` | 프로젝트별 로컬 |
+| 2 | `~/.gitconfig` | 수동 관리 (존재하면 읽음) |
+| 3 | `~/.config/git/config` | Home Manager 관리 |
 
 Home Manager는 XDG 표준 경로(`~/.config/git/config`)를 사용하므로, `~/.gitconfig`이 있으면 두 설정이 병합됩니다.
 

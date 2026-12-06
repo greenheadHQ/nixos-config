@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # rebuild 스크립트 공통 함수 라이브러리 (source 전용, 직접 실행 불가)
 # 사용법: REBUILD_CMD="darwin-rebuild" 설정 후 source
-# caller-facing contract의 authoritative source:
-#   modules/shared/scripts/README.md
+# caller-facing contract의 authoritative source: 이 헤더 주석
+#   (public 함수 surface 검증: tests/suites/rebuild-nrs.sh)
 #
 # 필수 변수:
 #   REBUILD_CMD - "darwin-rebuild" 또는 "nixos-rebuild"

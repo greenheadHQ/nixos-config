@@ -96,17 +96,7 @@ heredoc content는 stdin으로 전달되어 zsh 해석을 거치지 않는다. �
 |------|------|
 | Pushover 메시지 제한 | 최대 [1,024 UTF-8 문자](https://pushover.net/api#limits). 로컬 함수는 자동 절단·분할하지 않으므로 초과 입력은 길이를 줄여 전송 |
 | 네트워크 | 인터넷 연결 필요 |
-| Pushover credentials | `$HOME/.config/pushover/share` 필요 (agenix 관리). 부재 시 함수가 `Error: Pushover credentials not found`을 stderr로 출력하고 `return 1` (non-zero) |
-| zsh 함수 의존 | `push`는 `.zshrc`의 셸 함수. `zsh -c` (non-interactive) 호출은 `push not found`로 실패. canonical 호출은 `zsh -ic` |
-| tmux buffer 경로 | 무인자 `push`는 `TMUX` 환경변수가 설정된 tmux 세션 필요. AI 에이전트 exec 세션에서는 기본 부재 — 인자 또는 stdin 경로를 사용하라 |
 
 ## 구현 위치
 
 - 함수: `modules/shared/programs/shell/default.nix` 내 `push()` 함수
-- Credentials: `$HOME/.config/pushover/share` (agenix 관리)
-- 입력 우선순위: 인자 > 파이프(stdin) > tmux buffer
-
-## 참조
-
-- push() 함수 구현 상세: [references/push-implementation.md](references/push-implementation.md)
-- QR 코드 방식 (deprecated): [references/archive-qr.md](references/archive-qr.md)

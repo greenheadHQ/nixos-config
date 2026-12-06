@@ -95,7 +95,7 @@ curl -sI -H 'Origin: https://copyparty.greenhead.dev' https://copyparty.greenhea
 해결:
 - `[global]` 섹션에 `rproxy: 1` + `xff-src: 10.88.0.0/16` (constants.network.podmanSubnet) 확인
 - `rproxy: 1`만으로는 부족 — Podman 브릿지 네트워크 게이트웨이를 `xff-src`로 신뢰해야 함
-- 설정 변경은 `nrs`가 처리 (메커니즘은 `hosting-copyparty` SKILL.md "설정 파일 구조" 절). 수동은 `sudo systemctl restart copyparty-config && sudo systemctl restart podman-copyparty`
+- 설정 변경은 `nrs`가 처리 (메커니즘은 `modules/nixos/programs/docker/copyparty.nix`의 `restartTriggers` 주석). 수동은 `sudo systemctl restart copyparty-config && sudo systemctl restart podman-copyparty`
 
 ## 4. 비밀번호 변경
 
@@ -157,26 +157,7 @@ sudo awk -v acct="$ACCOUNT" '
   && echo "accounts 값 공백/제어문자: 포함" || echo "accounts 값 공백/제어문자: 없음"
 ```
 
-정상 설정 예시 (정본은 `modules/nixos/programs/docker/copyparty.nix`의 `configScript`):
-```ini
-[global]
-  hist: /cfg/hists
-  th-maxage: 7776000
-  no-crt
-  rproxy: 1
-  xff-src: 10.88.0.0/16  # constants.network.podmanSubnet
-  e2dsa
-  no-hash: .
-  re-maxage: 86400
-
-[accounts]
-  greenhead: <PASSWORD>
-
-[/]
-  /data
-  accs:
-    rwmda: greenhead
-```
+정상 설정 정본: `modules/nixos/programs/docker/copyparty.nix`의 `configScript`.
 
 ## 6. "multiple filesystem-paths" 에러
 

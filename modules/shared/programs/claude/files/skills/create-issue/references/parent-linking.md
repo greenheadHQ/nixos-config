@@ -87,7 +87,7 @@ Step 0 완료 후, `--parent`/값 토큰을 제거한 나머지 자유 텍스트
 
 #### Step 5-B — sub-issue 연결 (`--parent` 지정 시만)
 
-`--parent` 미지정 시 이 단계를 완전히 건너뛴다. 지정 시 child의 database id를 조회한 뒤 Sub-Issues API로 parent에 연결한다. 실패는 fail-open(이슈 본체는 이미 생성됨) — 상세 진행/보고 규칙은 [publishing.md](publishing.md)의 진행 상태 매트릭스 참조. `SUBISSUE_STATUS` 토큰을 항상 출력해 운영자가 최종 응답에서 부분 실패를 인지할 수 있게 한다.
+`--parent` 미지정 시 이 단계를 완전히 건너뛴다. 지정 시 child의 database id를 조회한 뒤 Sub-Issues API로 parent에 연결한다. 실패는 fail-open(이슈 본체는 이미 생성됨)이다. `SUBISSUE_STATUS` 토큰을 항상 출력해 운영자가 최종 응답에서 부분 실패를 인지할 수 있게 한다.
 
 ```bash
 if [ -n "$PARENT_NUM" ]; then
@@ -124,7 +124,7 @@ if [ -n "$PARENT_NUM" ]; then
 fi
 ```
 
-SUBISSUE_STATUS 값 (`--parent` 지정 시에만 출력): `LINKED` / `FAILED_ID_LOOKUP` / `FAILED_POST` (세부 의미는 [publishing.md](publishing.md)의 진행 상태 매트릭스 참조). 이 토큰이 출력된 경우 `/create-issue` 최종 응답에 반드시 포함해 운영자가 재시도 여부를 판단할 수 있게 한다. `--parent` 미지정 경로에서는 Step 5-B 자체가 실행되지 않으므로 토큰이 출력되지 않고 최종 응답에도 포함하지 않는다 — 별도 `SKIPPED_NO_PARENT` 토큰은 도입하지 않는다(단일 이슈 등록 경로의 기존 출력 형태 유지, YAGNI).
+SUBISSUE_STATUS 값 (`--parent` 지정 시에만 출력): `LINKED` / `FAILED_ID_LOOKUP` / `FAILED_POST`. 이 토큰이 출력된 경우 `/create-issue` 최종 응답에 반드시 포함해 운영자가 재시도 여부를 판단할 수 있게 한다. `--parent` 미지정 경로에서는 Step 5-B 자체가 실행되지 않으므로 토큰이 출력되지 않고 최종 응답에도 포함하지 않는다 — 별도 `SKIPPED_NO_PARENT` 토큰은 도입하지 않는다(단일 이슈 등록 경로의 기존 출력 형태 유지, YAGNI).
 
 Epic/Umbrella 패턴 예시:
 - `refactor(skills): X 단순화 (epic)`

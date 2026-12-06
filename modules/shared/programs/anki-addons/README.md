@@ -22,12 +22,9 @@ run `anki-addons apply`. No automatic process termination or background retry.
 Do not launch Anki while applying; the process guard is checked twice, but Anki
 does not participate in the deployment lock.
 
-Each add-on is a writable directory, not a symlink into the Nix store. Code and
-default config come from the pinned package; `meta.json` preserves unrelated
-keys while enforcing the declared `config` keys, enabled state and package
-metadata. Previously declared config keys removed from Nix fall back to the
-package defaults. GUI edits to declared keys are replaced on the next apply;
-other runtime config keys remain local. Defaults and the declared custom
+Each add-on is a writable directory, not a symlink into the Nix store.
+`tests/anki-addons/test_manage.py` pins the `meta.json` config, enabled-state
+and package-metadata merge rules. Defaults and the declared custom
 config overrides are shared across machines, not every transient GUI setting.
 Never put API keys or other secrets in the Nix config.
 
@@ -37,23 +34,19 @@ for text editing without accidentally deleting a note. The deletion menus remain
 available. This desktop setting is shared by local profiles and does not sync to
 AnkiMobile.
 
-`user_files` is seeded only when files are missing, then preserved on updates.
-Other unknown runtime files and unmanaged add-ons are preserved. Removing an
+`tests/anki-addons/test_manage.py` pins the `user_files`, unknown-runtime-file,
+obsolete-code and symlinked-tree handling. Removing an
 entry from the complete declared add-on set removes only an add-on recorded in
 `addons21/.nix-managed.json`; removing the module/setting `enable = false` does
 not uninstall anything. For a smaller list, override the set with `lib.mkForce`.
-An add-on's obsolete managed code files are removed when its package changes.
-Existing symlinked trees are refused instead of following another manager's
-links. Interrupted transactions require explicit recovery before another apply.
+Interrupted transactions require explicit recovery before another apply.
 
 Anki's `update_enabled = false` keeps managed add-ons out of automatic update
 prompts/default selections. A user can still explicitly select an update in
 Anki; the next apply restores the pinned code. Perform durable updates in Nix.
 
-AnkiWeb packages use their numeric distribution IDs. Local package names are
-an explicit allowlist containing `nixos-difficulty-badge`; arbitrary names,
-paths and namespace prefixes remain refused. Local packages use the same
-ownership, writable-copy, process guard, backup and restore rules.
+`tests/anki-addons/test_manage.py` pins the numeric AnkiWeb ID and local-package
+allowlist rules.
 
 ## Inspection candidate badge
 
@@ -65,37 +58,11 @@ of difficulty or motivation. Sibling cards are evaluated independently.
 
 The add-on reads the local review history and replays the same policy used by
 the host/MCP helper. It never writes cards, notes, tags, flags, review logs or
-scheduling settings. Undo and subsequent answers therefore change the evidence
-on the next display without maintaining a separate counter. An evaluation
-failure hides the badge and logs only the exception type. Preview and unmanaged
-cards receive an empty payload so another card's evidence cannot carry over.
+scheduling settings. `tests/anki-addons/test_difficulty_desktop.py` pins the
+per-display payload, failure and preview/unmanaged-card behavior.
 
-Recent review means the latest five actual Review answers, with at least three
-observations; multiple answers on one study day count and long intervals do not expire the history.
-Two Again, three Hard, or three combined Again/Hard including both ratings
-activate the candidate. After activation, three new observations with no Again
-and at least two Good/Easy clear it and begin a fresh window. Learning/relearning
-instead counts all answers within one episode across dates: three Again, four Hard, or four
-combined including both. These learning signals remain until graduation back
-to Review; simply crossing midnight does not clear them. A delay value, when
-available, is explicitly an estimate from logged intervals and is not a weight
-in the criterion.
-
-Ordinary content edits leave the evidence intact. The host/MCP reassessment
-operation requires the user to choose reassessment and stores a small card
-custom-data anchor while preserving the review log. Desktop rendering only
-reads that anchor. Invalid anchors are not silently discarded.
-
-AnkiWeb sync transports card data and templates, but not this desktop add-on.
-Custom Scheduling is not enabled by this package. A separate explicit host
-operation bootstraps prior review history into card-specific event summaries and
-installs the owned synchronous custom scheduler for mobile. Its candidates only
-change custom data; Anki commits the chosen candidate with the native answer and
-restores it with Undo. The desktop add-on continues to prefer its fresh local
-history payload. Mobile evidence contains counts without invented grading dates.
-See the host README's mobile initialization procedure and its boundaries for
-unseeded new cards and concurrent offline review branches. There are no automatic
-metadata writes during rendering or after background sync.
+The policy, reassessment and mobile initialization are defined in the
+[host README](../../../nixos/programs/anki-host/README.md#점검-후보-배지와-재평가).
 
 ## Sources and updates
 
@@ -157,36 +124,10 @@ anki-addons recover
 
 `list-backups` reads the local snapshots without creating directories, a lock,
 or config, and works while Anki is running. Without `--json`, it prints a short
-ID/size/add-on-count list. The JSON contract is:
+ID/size/add-on-count list. `tests/anki-addons/test_manage.py` pins the `--json`
+field contract and its redaction.
 
-```json
-{
-  "schema_version": 1,
-  "kind": "anki_addon_backups",
-  "collection_data_included": false,
-  "backups": [
-    {
-      "id": "<backup-id>",
-      "created_at": null,
-      "created_at_source": "not_recorded",
-      "size_bytes": 1234,
-      "restore_scope": "whole_addons21_tree",
-      "compatibility": "not_evaluated",
-      "addons": [
-        {"id": "123", "name": "Example", "package_mod": 1780000000, "managed": true}
-      ]
-    }
-  ]
-}
-```
-
-Backups are ordered by ID, not time. Creation time was not recorded; directory
-mtime is not a substitute. `package_mod` is the metadata modification timestamp,
-not a semantic version, and is `null` when absent or not an integer. Names can
-also be `null`. `managed` reflects the snapshot's ownership record, not the
-current declaration. Size counts regular-file bytes in the entire snapshot;
-the add-on list includes directories identified by code, metadata or ownership.
-The output excludes file bodies and runtime/config values. Symlinks, special
+Backups are ordered by ID, not time. Symlinks, special
 files and malformed metadata are refused with a generic error rather than
 partial or misleading inventory. Listing takes no write lock, so retry if a
 concurrent apply/recovery makes the scan fail. Inventory does not establish

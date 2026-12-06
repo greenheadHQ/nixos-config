@@ -19,16 +19,6 @@ Claude Code에서 `agenix -e` 실패 (`/dev/stdin` 에러)
 
 ## 빠른 참조
 
-### 설정 파일 구조
-
-| 파일 | 역할 |
-|------|------|
-| `secrets/secrets.nix` | secret 선언 + 암호화 대상 공개키 (constants.nix import) |
-| `secrets/<name>.age` | 암호화된 secret 파일 (Git 추적) |
-| `libraries/constants.nix` | SSH 공개키 단일 소스 (secrets.nix에서 참조) |
-| `modules/shared/programs/secrets/default.nix` | 배포 경로 + 권한 설정 (Home Manager 레벨) |
-| `modules/nixos/programs/docker/immich.nix` | 시스템 레벨 시크릿 (NixOS agenix) |
-
 ### agenix 레벨 구분
 
 | 레벨 | 설정 위치 | 기본 배포 경로 | 용도 |
@@ -48,24 +38,8 @@ Secret 형식과 읽는 방법은 소비자가 정한다. 생성·수정 전에 
 | OpenSSH 개인키 | `minipc-headless` | SSH `IdentityFile`로 사용 |
 | JSON | `anki-mcp-cloudflared` | cloudflared 실행 credential로 사용 |
 
-배포 권한은 기본 `0400` mode이며, agenix가 복호화하여 지정 경로에 배치한다 (예외: opnix SA token `.age`는 `root:onepassword-secrets` `0640` — inventory 참조).
+### 라우팅 핵심 원칙
 
-### Routing Matrix (사용주체 × Storage × Vault × Tag)
-
-agenix(.age 정적)와 1Password(동적 github-pat / SSH device key / SA token)가 공존한다. 사용주체별 라우팅:
-
-| 사용주체 | Storage | Vault | Tag / 식별자 |
-|----------|---------|-------|--------------|
-| Mac 무인 gh 인증 (gh-pat-mac → github-pat 캐시) | 1Password | Automation | `github-pat` (`op://Automation/github-pat/token`) |
-| Mac SA token (gh-pat-mac이 `OP_SERVICE_ACCOUNT_TOKEN`으로 사용) | agenix → 1Password SA | Automation (read-only SA) | service account token (mac) |
-| MiniPC opnix (부팅 oneshot → `/run/opnix/<user>/github-pat` materialize) | 1Password | Automation | `github-pat` (`op://Automation/github-pat/token`) |
-| MiniPC SA token (opnix tokenFile, host key 복호화) | agenix → 1Password SA | Automation (read-only SA) | service account token (minipc) |
-| Mac SSH agent + MiniPC authorized_keys 등록 (`mac-ssh`) | 1Password | SSH | ssh device key — SSH vault 격리 |
-| Emergency fallback SSH (`~/.ssh/emergency_ed25519` + backup copy) | 1Password | SSH | ssh device key (`emergency-ssh`) — SSH vault 격리 |
-| iPhone/iPad (Termius 공유 단일 키) | Termius keychain | — | ssh device key (`mobile-ssh`) — 단일 공유 키, 1Password 미보관 |
-| agenix .age 시크릿 (Mac+MiniPC home / MiniPC service) | agenix | — | recipient group (allHosts / minipcOnly / minipcHostOnly / macbook) |
-
-핵심 원칙:
 - SA token = Automation read-only → SSH vault 접근 불가. blast radius를 github-pat 한정으로 축소.
 - agenix는 recipient group으로 호스트 노출을 통제: `allHosts` / `minipcOnly`(서비스) / `minipcHostOnly`(host key 전용 부팅 의존) / `macbook`(Mac user 키 단독).
 - 1Password 운영 절차 본문(SA 발급 / rotation / op CLI / gh 무인 / SSH device key)은 [references/1password.md](references/1password.md) 참조.
@@ -129,12 +103,6 @@ agenix `.age` 22개(디스크 실측 — 재검증: `ls secrets/*.age | wc -l`) 
 Shottr 라이센스 키를 agenix로 암호화하여 `nrs` 실행 시 전용 CFPreferences writer의 stdin으로
 pre-fill합니다.
 
-Secret 파일 형식:
-```
-KC_LICENSE=<base64 encoded license>
-KC_VAULT=<base64 encoded vault>
-```
-
 `.age` 파일 생성/갱신:
 ```bash
 ./scripts/secrets/refresh-shottr-license.sh secrets/shottr-license.age \
@@ -143,15 +111,6 @@ KC_VAULT=<base64 encoded vault>
   -r "ssh-ed25519 <minipc-pubkey>"
 ```
 
-두 read 중 하나라도 실패하거나 30초 deadline을 넘으면 age 출력을 시작하지 않는 fail-closed
-절차다. tracked refresh helper는 첫 명령에서 inherited `xtrace`를 끄고, inherited `allexport`와
-기존 export 속성을 제거하므로 평문은 터미널 trace나 timeout/helper/age의 child environment로
-전달되지 않는다. atomic helper는 stdin을 age에 전달하고 같은 디렉터리의 mode `0600` 임시 파일에
-성공한 뒤에만 원자적으로 교체하므로 실패 시 기존
-암호문을 보존한다. 실제 값은 터미널에 출력하지 않는다. HM activation은 `~/.config/shottr/license`에서 값을
-읽고, 전용 CFPreferences writer의 stdin으로만 전달한다. 라이센스 값은 activation 프로세스의
-명령행 인자나 timeout/writer child environment에 포함되지 않는다. AppData prompt로 timeout되면
-후속 Shottr write만 생략하고 나머지 activation을 계속한다.
 새 맥북에서 Shottr 실행 후 Activate 버튼 1회 클릭으로 활성화됩니다.
 
 > Shottr 크레덴셜 구조, deadline, action-time 앱 종료 규칙은

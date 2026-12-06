@@ -39,8 +39,7 @@ managed PPPC는 지원되는 선언적 대안으로 평가했으나, 새 MDM tru
 
 ## C: Workspace-only와 보호 폴더 opt-in
 
-`permissions.additionalDirectories`에는 `~/Workspace`만 영구 유지한다. 보호 폴더가 필요한
-경우 다음 중 하나로 해당 세션에만 추가한다.
+보호 폴더가 필요한 경우 다음 중 하나로 해당 세션에만 추가한다.
 
 - 실행 중인 Claude/Remote Control 세션: `/add-dir ~/Desktop`처럼 `/add-dir`를 사용한다.
 - 새 direct CLI session: `claude --add-dir ~/Desktop`처럼 시작한다.

@@ -27,7 +27,7 @@ description: |
 4. 본문은 private 임시 디렉터리(0700)의 일반 파일(0600)에 작성한다. [공개 정보 처리 기준](../write-handoff/references/sanitization-checklist.md)을 최종 본문에 적용한다. 제공된 이미지·영상은 [첨부 절차](../attaching-github-media/SKILL.md)에 따라 본문 참조와 `--attach` 인자를 준비한다.
 5. 생성은 `gh pr create -R OWNER/REPO --title "<제목>" --body-file <파일>`, 갱신은 `gh pr edit <number> -R OWNER/REPO --body-file <파일>`을 사용한다. 첨부 인자는 같은 명령에 추가한다. 별도 관례가 없으면 제목은 70자 미만의 conventional commit 형식으로 쓴다.
 6. 반환된 PR URL과 원격 본문을 확인한다. 실패·부분 성공이면 파일을 보존하고 원격 게시 여부부터 확인하여 중복 생성을 피한다. 첨부 복구는 [재시도 규칙](../attaching-github-media/SKILL.md#실패와-재시도)을 따른다. 성공을 확인한 뒤에만 이 작업이 만든 임시 본문을 정리한다.
-7. 새 PR을 만들었으면 [리뷰 대기와 자동 처리](#리뷰-대기와-자동-처리)로 이어 간다. `update` 모드, draft PR, `no-wait` 인자나 기다리지 말라는 요청이면 기다리지 않는다. 이때는 사용자 보고에 PR URL과 함께, Codex 리뷰 봇이 PR을 열거나 draft를 ready로 바꾸거나 push한 뒤 보통 3~8분 안에 리뷰를 남기고 머지 전 확인은 finish-pr가 한다고 적는다.
+7. 새 PR을 만들었으면 [리뷰 대기와 자동 처리](#리뷰-대기와-자동-처리)로 이어 간다. `update` 모드, draft PR, `no-wait` 인자나 기다리지 말라는 요청이면 기다리지 않는다. 이때는 사용자 보고에 PR URL과 함께, Codex 리뷰 봇이 PR을 열거나 draft를 ready로 바꾸거나 push한 뒤 보통 2분 안팎에 리뷰를 남기고 머지 전 확인은 finish-pr가 한다고 적는다.
 
 ## 리뷰 대기와 자동 처리
 

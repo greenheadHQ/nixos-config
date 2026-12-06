@@ -1,19 +1,11 @@
 # 한국어 입력 지원 (macOS)
 
-외부 앱에서 한글을 쓰다가 Neovim으로 돌아왔을 때 Normal 모드에서 키맵이 동작하지 않는 문제를 2계층으로 방어:
+외부 앱 복귀 시 Normal 모드 키맵 문제: FocusGained autocmd(`lua/config/autocmds.lua`)와 im-select.nvim(`lua/plugins/editor.lua`) 주석 참조.
 
-| 레이어 | 도구 | 파일 | 담당 |
-|--------|------|------|------|
-| 1차 | FocusGained autocmd | `autocmds.lua` | 외부 앱 복귀 시 영문 IM 전환 → 내장/플러그인 명령 정상 동작 |
-| 2차 | im-select.nvim | `editor.lua` | Insert↔Normal 전환 시 영문/한글 자동 전환 |
-
-- FocusGained 전환은 `vim.fn.executable("macism") == 1`일 때만 등록하고, im-select는 macism이 없으면 조용히 건너뛴다. Mac에 SSH로 접속해 macism을 사용할 수 있으면 SSH 여부와 관계없이 전환을 시도한다.
 - macism 설치: `modules/darwin/programs/homebrew.nix`에서 선언적 관리 (`nrs` 시 자동 설치). nixpkgs는 Swift 빌드 실패로 Homebrew 전용
 - langmap/langmapper 미사용: 한글 IME 조합(자음+모음→음절) 특성상 extra keystroke 문제 발생. 러시아어(키릴)처럼 1:1 매핑이 되지 않아 실용성 없음
 
 ## Insert·명령줄의 Ctrl+n / Ctrl+p
-
-한글 입력소스에서도 자동완성 목록 이동(Ctrl+n/Ctrl+p)이 동작하도록 `keymaps.lua`가 처리한다. 입력소스는 바꾸지 않는다.
 
 - 원인: Neovim은 시작할 때 kitty keyboard protocol을 켠다(`:h tui-csiu`). 이 모드에서 Ghostty는 Ctrl+글자를 현재 입력소스가 그 키로 내는 글자로 보낸다. 한글 두벌식에서 Ctrl+n은 `CSI 12636;5u`(`<C-ㅜ>`), Ctrl+p는 `CSI 12628;5u`(`<C-ㅔ>`)로 도착하고, 매핑이 없으면 'ㅜ'·'ㅔ'가 입력된다.
 - 처리: Insert·명령줄 모드에서 `<C-ㅜ>`/`<C-ㅔ>`를 remap으로 `<C-n>`/`<C-p>`에 넘긴다. 그래서 blink.cmp 목록 이동, snacks picker 이동, 내장 완성, 명령줄 히스토리가 진짜 Ctrl+n/Ctrl+p와 같게 동작한다. 회귀 테스트: `tests/suites/neovim-korean-ctrl.sh`

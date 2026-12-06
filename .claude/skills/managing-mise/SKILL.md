@@ -14,28 +14,8 @@ mise를 사용한 Node.js, pnpm 등 런타임 버전 관리 가이드.
 ## 목적과 범위
 
 런타임 버전 선택, shims 경로, SSH 비대화형 셸 이슈를 안정적으로 운영하는 절차를 다룬다.
-macOS·NixOS 모두 `pkgs.mise`(nix, `libraries/packages.nix`의 shared)로 설치한다. 과거 macOS에서 Homebrew로 mise를 수동 설치했다면 PATH 경합을 피하기 위해 `brew uninstall mise`를 권장한다.
 
 ## 빠른 참조
-
-### 플랫폼별 설치 구조
-
-| 항목 | macOS | NixOS |
-|------|-------|-------|
-| mise 설치 | `libraries/packages.nix` (shared, nix) | `libraries/packages.nix` (shared, nix) |
-| 소스 빌드 | 기본값 사용 | `MISE_ALL_COMPILE=0` 환경변수로 비활성화 |
-| Node 빌드 | 기본값 사용 | `MISE_NODE_COMPILE=0` 환경변수로 비활성화 |
-| 환경변수 위치 | - | `modules/shared/programs/shell/nixos.nix` |
-
-### mise 설정 위치
-
-| 파일 | 용도 |
-|------|------|
-| `~/.config/mise/config.toml` | 전역 설정 — nix 선언 read-only symlink. SoT: `modules/shared/programs/mise/config.toml` |
-| `~/.config/mise/conf.d/*.toml` | 머신 로컬/임시 전역 도구 (nix 비관리 — config.toml과 병합 로드) |
-| `mise.toml` / `.mise.toml` | 프로젝트별 설정 |
-| `mise.local.toml` | 프로젝트 로컬 (gitignore됨) |
-| `.nvmrc`, `.node-version` | Node.js 버전 (idiomatic files) |
 
 ### 주요 명령어
 
@@ -58,15 +38,6 @@ mise trust
 `mise trust`는 config의 env·template·hook 같은 실행성 기능을 활성화하는 보안 승인이다.
 실행 전 config 내용을 검토하고, 사용자 소유이거나 사용자가 신뢰를 명시한 저장소에서만 실행한다
 (글로벌 CLAUDE.md 규약과 동일). 본 문서의 모든 `mise trust` 안내는 이 조건을 전제한다.
-
-### 관련 설정 파일
-
-| 파일 | 용도 |
-|------|------|
-| `modules/shared/programs/mise/config.toml` | 전역 config SoT (`~/.config/mise/config.toml`로 심링크 배포) |
-| `modules/shared/programs/shell/default.nix` | zsh mise 활성화 (shims + activate) |
-| `modules/shared/programs/shell/nixos.nix` | NixOS 환경변수 (`MISE_ALL_COMPILE=0`, `MISE_NODE_COMPILE=0`) |
-| `libraries/packages.nix` | `pkgs.mise` 패키지 설치 (shared — macOS+NixOS 공통) |
 
 ## 셸 활성화 구조
 
@@ -122,9 +93,7 @@ mise 사용은 아래 비대화형·자동화 컨텍스트에서 서로 다른 �
 
 1. SSH 비대화형 세션에서 pnpm not found: `.zshenv`에 mise shims 누락 → 셸 활성화 구조 참조
 2. .nvmrc 인식 안 됨: node는 전역 SoT에 이미 idiomatic 선언돼 있으므로 nrs 배포 상태부터 확인 → 상세·다른 도구 추가는 troubleshooting 참조
-3. NixOS에서 node 빌드 실패: `MISE_NODE_COMPILE=0` 필요 (현재 `nixos.nix`에서 영구 설정됨)
-4. mise.local.toml 미신뢰: `mise trust` 실행 필요 (최초 1회; trust 선행 조건 참조. worktree는 trust 공유 조건 표 참조)
-5. `mise use -g`/`mise settings add·set·unset` 실패 (read-only config): 의도된 가드 — 전역 변경은 SoT 파일 수정 + nrs, 임시 도구는 `~/.config/mise/conf.d/` (읽기 명령 `mise settings`는 정상 동작)
+3. mise.local.toml 미신뢰: `mise trust` 실행 필요 (최초 1회; trust 선행 조건 참조. worktree는 trust 공유 조건 표 참조)
 
 ## 레퍼런스
 
