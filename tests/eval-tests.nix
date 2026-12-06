@@ -2447,6 +2447,19 @@ let
         && !(home.programs.ankiAddons.addons."nixos-difficulty-badge".package.source ? url)
       ) expectedDarwinHosts;
     }
+    (
+      let
+        version =
+          host:
+          (builtins.head (builtins.attrValues darwinCfgs.${host}.config.home-manager.users))
+          .programs.ankiAddons.addons."2055492159".package.source.version;
+      in
+      {
+        # AnkiWeb 해시 고정이 하던 "배포가 바뀌면 조용히 갱신하지 않는다"를 nixpkgs 소스에서도 유지한다.
+        name = "Desktop AnkiConnect는 검토한 upstream 25.11.9.0 코드여야 함 — flake 갱신으로 바뀌면 새 코드를 검토한 뒤 이 검사를 갱신 (현재: ${builtins.concatStringsSep ", " (map version expectedDarwinHosts)})";
+        cond = builtins.all (host: version host == "25.11.9.0") expectedDarwinHosts;
+      }
+    )
   ];
 
   # 모든 테스트를 순차적으로 평가 (실패 시 해당 테스트 이름과 함께 throw)
