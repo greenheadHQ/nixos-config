@@ -115,11 +115,12 @@ returns a JSON-RPC API rewrite for every point version, including the `p=250903`
 selector that had kept the original distribution. The upstream plugin directory
 is byte-identical to that original archive, so the package keeps the AnkiWeb ID
 and the original modification timestamp, and an existing installation sees no
-code change. A flake update can change the nixpkgs package. The build compares
-the plugin directory's NAR hash with the reviewed hash in `packages.nix`, so a
-new version, patch or build change fails like a replaced AnkiWeb distribution;
-an eval check also pins the reviewed version. Review the new code before
-updating both.
+code change. A flake update can change the nixpkgs package. The add-on is a
+fixed-output derivation pinned to the reviewed plugin directory's NAR hash, like
+the former `fetchurl`: a store that already holds it keeps installing the
+reviewed code, while a fresh build (CI) fails on the hash mismatch after a new
+version, patch or build change. An eval check also pins the reviewed version.
+Review the new code before updating both.
 
 The Note Linker package applies one local rendering patch: markers inside
 `pre`, `code`, `script`, `style` and `textarea` remain literal. This prevents

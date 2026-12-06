@@ -2456,7 +2456,7 @@ let
       in
       {
         # 버전이 바뀌면 평가 단계에서 바로 알린다. 같은 버전의 패치·빌드 변경은 packages.nix의
-        # reviewedNarHash 내용 검사가 빌드를 실패시킨다.
+        # fixed-output 해시가 새로 빌드하는 환경(CI)에서 실패시킨다.
         name = "Desktop AnkiConnect는 검토한 upstream 25.11.9.0 코드여야 함 — flake 갱신으로 바뀌면 새 코드를 검토한 뒤 이 검사를 갱신 (현재: ${builtins.concatStringsSep ", " (map version expectedDarwinHosts)})";
         cond = builtins.all (host: version host == "25.11.9.0") expectedDarwinHosts;
       }
