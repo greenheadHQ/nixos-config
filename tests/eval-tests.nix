@@ -2447,6 +2447,20 @@ let
         && !(home.programs.ankiAddons.addons."nixos-difficulty-badge".package.source ? url)
       ) expectedDarwinHosts;
     }
+    (
+      let
+        version =
+          host:
+          (builtins.head (builtins.attrValues darwinCfgs.${host}.config.home-manager.users))
+          .programs.ankiAddons.addons."2055492159".package.source.version;
+      in
+      {
+        # 버전이 바뀌면 평가 단계에서 바로 알린다. 같은 버전의 패치·빌드 변경은 packages.nix의
+        # fixed-output 해시가 새로 빌드하는 환경(CI)에서 실패시킨다.
+        name = "Desktop AnkiConnect는 검토한 upstream 25.11.9.0 코드여야 함 — flake 갱신으로 바뀌면 새 코드를 검토한 뒤 이 검사를 갱신 (현재: ${builtins.concatStringsSep ", " (map version expectedDarwinHosts)})";
+        cond = builtins.all (host: version host == "25.11.9.0") expectedDarwinHosts;
+      }
+    )
   ];
 
   # 모든 테스트를 순차적으로 평가 (실패 시 해당 테스트 이름과 함께 throw)

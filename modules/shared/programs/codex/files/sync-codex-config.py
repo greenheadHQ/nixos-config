@@ -21,11 +21,23 @@ OWNERSHIP POLICY (recursive, leaf-level)
 * User-owned: everything the template does NOT declare at the same path —
   sibling leaves inside the same table, and any top-level key absent from the
   template (`[projects.*]`, future Codex CLI tables). Preserved semantically;
-  the rare out-of-order `hooks` repair may normalize that subtree while keeping
-  user-owned values.
+  the rare out-of-order `hooks` repair, or a semantic-guard rebuild (below), may
+  normalize that subtree while keeping user-owned values.
 
 On a same-path conflict the template ALWAYS wins. Checker and writer share the
 `_walk_template_leaves` iterator so their ownership judgement cannot drift.
+
+SEMANTIC WRITE GUARD (sync mode)
+--------------------------------
+tomlkit keeps comments and layout, but its handling of tables split across the
+file (out-of-order tables) has changed between releases: one release raised on
+access, a later one returns a proxy whose writes silently drop sibling entries.
+So sync never trusts the round-trip alone. Before writing, it re-reads its own
+output with the stdlib parser and compares it with the same merge applied to the
+stdlib view of the target. Top-level roots that differ are rebuilt from that
+semantic view and merged again (layout of those roots is normalized); if they
+still differ, sync refuses to write and exits non-zero. The extra stdlib parses
+cost a few ms on a ~28 KB config, small next to the tomlkit parse itself.
 
 RETIRED KEYS (`--unset <dotted.key>`, repeatable)
 -------------------------------------------------
@@ -138,6 +150,7 @@ import datetime as _dt
 import errno
 import fcntl
 import json
+import math
 import os
 import re
 import stat
@@ -171,12 +184,27 @@ def _errno_tag(e: OSError) -> str:
     return f"errno={e.errno}/{errno.errorcode.get(e.errno, '?')}"
 
 
+_LOG_MUTED = False
+
+
 def log(msg: str) -> None:
-    print(f"{PREFIX}: {msg}", file=sys.stderr)
+    if not _LOG_MUTED:
+        print(f"{PREFIX}: {msg}", file=sys.stderr)
+
+
+@contextlib.contextmanager
+def _muted_logs() -> Iterator[None]:
+    # 같은 merge를 기대값 계산·재시도에 다시 돌릴 때 사용자에게 같은 로그를 두 번 보이지 않는다.
+    global _LOG_MUTED
+    previous, _LOG_MUTED = _LOG_MUTED, True
+    try:
+        yield
+    finally:
+        _LOG_MUTED = previous
 
 
 def die(msg: str, code: int = EXIT_ERROR) -> NoReturn:
-    log(msg)
+    print(f"{PREFIX}: {msg}", file=sys.stderr)
     sys.exit(code)
 
 
@@ -412,6 +440,8 @@ def _unwrap_toml(value):
 
 
 def _values_equal(a, b) -> bool:
+    # TOML 의미 비교: bool·int·float 같은 TOML 타입 차이는 다르게, NaN끼리는 같게 본다
+    # (Python ==는 True == 1, nan != nan).
     try:
         a, b = _unwrap_toml(a), _unwrap_toml(b)
         if not _types_compatible(a, b):
@@ -420,6 +450,8 @@ def _values_equal(a, b) -> bool:
             return len(a) == len(b) and all(_values_equal(x, y) for x, y in zip(a, b))
         if _is_table(a):
             return a.keys() == b.keys() and all(_values_equal(a[key], b[key]) for key in a)
+        if isinstance(a, float) and math.isnan(a):
+            return math.isnan(b)
         return a == b
     except Exception:
         return False
@@ -938,6 +970,60 @@ def write_atomic(target_path: Path, serialized: str) -> None:
         die(f"atomic write failed ({target_path}): {e}")
 
 
+def _build_sync_result(existing, semantic_text: Optional[str], template_clone, unset_paths, *, rebuild_roots=()):
+    """existing에 template을 merge한 tomlkit 문서를 만든다.
+
+    rebuild_roots에 든 최상위 키는 tomlkit 사본 대신 stdlib semantic view로 다시 만든 뒤 merge한다
+    (SEMANTIC WRITE GUARD의 재시도 경로).
+    """
+    result = copy.deepcopy(existing)
+    if rebuild_roots:
+        plain = _parse_plain_toml_best_effort(semantic_text) if semantic_text is not None else {}
+        for root in rebuild_roots:
+            if root in result:
+                del result[root]
+            if plain and root in plain:
+                result[root] = _to_tomlkit(plain[root])
+    repair_reserved_roots(result)
+    repair_out_of_order_hooks_root(
+        result,
+        semantic_text,
+        log_message="repaired out-of-order hooks table before template merge",
+    )
+    merge_template_into(result, template_clone)
+    remove_retired_keys(result, unset_paths)
+    return result
+
+
+def _expected_sync_semantics(semantic_text: Optional[str], template_clone, unset_paths) -> Optional[dict]:
+    """같은 merge를 stdlib로 읽은 target에 적용한 기대값. stdlib가 target을 못 읽으면 None."""
+    if semantic_text is None:
+        plain: Optional[dict] = {}
+    else:
+        plain = _parse_plain_toml_best_effort(semantic_text)
+        if plain is None:
+            return None
+    expected = copy.deepcopy(plain)
+    with _muted_logs():
+        repair_reserved_roots(expected)
+        merge_template_into(expected, _unwrap_toml(template_clone))
+        remove_retired_keys(expected, unset_paths)
+    return expected
+
+
+_ABSENT = object()
+
+
+def _mismatched_roots(text: str, expected: dict) -> list[str]:
+    """text를 stdlib로 읽은 결과가 expected와 다른 최상위 키. 읽지 못하면 expected의 모든 키."""
+    try:
+        actual = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return sorted(expected)
+    keys = set(actual) | set(expected)
+    return sorted(k for k in keys if not _values_equal(actual.get(k, _ABSENT), expected.get(k, _ABSENT)))
+
+
 def _template_without_projects(template):
     """`[projects.*]`는 runtime-owned라 template 사본에서 항상 떼고 쓴다 (writer/checker 공통)."""
     clone = copy.deepcopy(template)
@@ -968,19 +1054,33 @@ def _cmd_sync_locked(template_path: Path, target_path: Path, unset_paths: list[t
         # user trust는 runtime mutation이 소유한다.
         log("template.projects present — ignored; [projects.*] is user-owned only")
 
-    result = copy.deepcopy(existing)
-    repair_reserved_roots(result)
-    repair_out_of_order_hooks_root(
-        result,
-        semantic_text,
-        log_message="repaired out-of-order hooks table before template merge",
-    )
-
     template_clone = _template_without_projects(template)
-    merge_template_into(result, template_clone)
-    remove_retired_keys(result, unset_paths)
-
+    result = _build_sync_result(existing, semantic_text, template_clone, unset_paths)
     new_text = tomlkit.dumps(result)
+
+    # SEMANTIC WRITE GUARD (모듈 docstring): round-trip 결과를 stdlib로 다시 읽어 기대 merge와 비교한다.
+    expected = _expected_sync_semantics(semantic_text, template_clone, unset_paths)
+    if expected is None:
+        log("semantic check skipped: target is not readable by the stdlib TOML parser")
+    else:
+        mismatched = _mismatched_roots(new_text, expected)
+        if mismatched:
+            with _muted_logs():
+                result = _build_sync_result(
+                    existing, semantic_text, template_clone, unset_paths, rebuild_roots=mismatched
+                )
+            new_text = tomlkit.dumps(result)
+            still = _mismatched_roots(new_text, expected)
+            if still:
+                die(
+                    f"refusing to write {target_path}: merged result differs from the expected "
+                    f"merge at top-level {', '.join(still)} even after rebuilding from the semantic view"
+                )
+            log(
+                f"rebuilt {', '.join(mismatched)} from the semantic view: tomlkit's merge changed "
+                f"data outside template-owned leaves"
+            )
+
     new_bytes = new_text.encode("utf-8")
 
     # No-op 3조건 계약의 authoritative 설명은 파일 docstring 의 "No-op suppression" 블록과

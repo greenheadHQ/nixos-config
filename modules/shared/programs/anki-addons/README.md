@@ -1,11 +1,12 @@
 # Desktop Anki add-ons
 
 AnkiWeb sync does not install desktop add-ons on another computer. This Home
-Manager module pins the ten desktop add-ons in `sources.json` plus the local
-`nixos-difficulty-badge` package and applies them to the existing macOS Anki
-installation. The deployment manager does not install/upgrade Anki,
+Manager module pins the nine AnkiWeb add-ons in `sources.json`, AnkiConnect
+from nixpkgs and the local `nixos-difficulty-badge` package, and applies them
+to the existing macOS Anki installation. The deployment manager does not install/upgrade Anki,
 enable `programs.anki`, or open/change `prefs21.db`, collections or sync accounts.
-The MiniPC's `anki-host` service keeps its separate, patched AnkiConnect package.
+The MiniPC's `anki-host` service builds its own patched variant of the same
+nixpkgs AnkiConnect package.
 
 The personal Mac enables this module; the work Mac imports it but leaves it off.
 Opt in on another Mac with `programs.ankiAddons.enable = true`. The base path is
@@ -108,12 +109,18 @@ Note Linker uses the upstream `v.2026.08.10` release asset after AnkiWeb replace
 its distribution. That asset is byte-identical to the original pinned archive;
 the hash and modification timestamp remain unchanged.
 
-AnkiConnect selects `p=250903` to retain the original distribution after AnkiWeb
-replaced the `p=260902` response with a JSON-RPC API rewrite. The selected archive
-is byte-identical to the original pinned archive; its hash and modification
-timestamp remain unchanged. This selector preserves the existing add-on code,
-not a downgrade of the installed Anki application. The URL is still mutable, so
-the hash continues to reject future distribution replacements.
+AnkiConnect comes from the nixpkgs `ankiAddons.anki-connect` package, which
+builds the upstream `25.11.9.0` release from its immutable archive. AnkiWeb now
+returns a JSON-RPC API rewrite for every point version, including the `p=250903`
+selector that had kept the original distribution. The upstream plugin directory
+is byte-identical to that original archive, so the package keeps the AnkiWeb ID
+and the original modification timestamp, and an existing installation sees no
+code change. A flake update can change the nixpkgs package. The add-on is a
+fixed-output derivation pinned to the reviewed plugin directory's NAR hash, like
+the former `fetchurl`: a store that already holds it keeps installing the
+reviewed code, while a fresh build (CI) fails on the hash mismatch after a new
+version, patch or build change. An eval check also pins the reviewed version.
+Review the new code before updating both.
 
 The Note Linker package applies one local rendering patch: markers inside
 `pre`, `code`, `script`, `style` and `textarea` remain literal. This prevents

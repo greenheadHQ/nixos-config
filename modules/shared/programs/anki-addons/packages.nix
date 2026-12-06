@@ -31,6 +31,36 @@ pkgs.lib.mapAttrs (
     ''
 ) sources
 // {
+  # AnkiWeb serves a rewritten AnkiConnect for every point version. The reviewed
+  # desktop code is the upstream 25.11.9.0 plugin that nixpkgs builds from its
+  # immutable release archive, installed under the AnkiWeb ID with the original mod.
+  # Fixed-output like the former fetchurl: the hash is the reviewed plugin
+  # directory's NAR hash (equal to the original AnkiWeb archive's package). A store
+  # that already holds it keeps installing the reviewed code; a fresh build (CI)
+  # fails with a hash mismatch when the source, patches or nixpkgs build change.
+  # Review the new code before updating this hash and the eval version check.
+  "2055492159" =
+    let
+      upstream = pkgs.ankiAddons.anki-connect;
+    in
+    pkgs.runCommand "anki-addon-2055492159-reviewed"
+      {
+        outputHashMode = "recursive";
+        outputHash = "sha256-tMHBEJAf3mCiozXY1t7YTZNFbaAcEXLuvgGOIoDDasM=";
+        passthru.source = {
+          name = "AnkiConnect";
+          mod = 1762717231;
+          inherit (upstream) version;
+        };
+      }
+      ''
+        cp -r ${upstream}/share/anki/addons/anki-connect "$out"
+        chmod -R u+w "$out"
+        # nixpkgs adds an empty user_files directory that the AnkiWeb archive lacks.
+        rmdir "$out/user_files"
+        test -f "$out/__init__.py"
+        test ! -e "$out/meta.json"
+      '';
   "nixos-difficulty-badge" =
     pkgs.runCommand "anki-addon-difficulty-badge-1"
       {
