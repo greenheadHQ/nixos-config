@@ -199,9 +199,10 @@ nrs            # 일반 모드 (다운로드 필요)
 ```bash
 # 1. 첫 호스트에서 flake update (nfu가 update → FOD hash fix → nrs를 원자적으로 수행)
 nfu
-git switch -c chore/update-flake-inputs
+git switch -c "chore/update-flake-inputs-$(date +%Y%m%d-%H%M)"
 git add -u && git commit -m "chore: update flake inputs" && git push -u origin HEAD
 gh pr create --fill   # main은 보호 규칙상 PR의 check 통과로만 바뀐다
+git switch main && git pull   # PR 머지 후
 
 # 2. PR 머지 후 두 번째 호스트에서 pull 후 적용
 git pull
@@ -209,9 +210,10 @@ git pull
 nrs                          # --offline 금지: lock이 바뀌어 로컬에 없는 store path를 받아야 한다
 
 # 3. hash가 수정됐다면 같은 방식의 PR로 저장소에 되돌린다
-git switch -c fix/<platform>-fod-hash
+git switch -c "fix/fod-hash-$(date +%Y%m%d-%H%M)"
 git add -u && git commit -m "fix: <platform> FOD hash" && git push -u origin HEAD
 gh pr create --fill
+git switch main && git pull   # PR 머지 후
 ```
 
 3단계를 빠뜨리면 그 호스트의 working tree가 dirty로 남아 다음 `nfu`가 중단되고

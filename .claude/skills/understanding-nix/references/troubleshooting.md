@@ -176,9 +176,10 @@ echo 'access-tokens = github.com=ghp_YOUR_TOKEN' >> ~/.config/nix/nix.conf
 ```bash
 # 1. 한 호스트에서 flake update (nfu = update → FOD hash fix → nrs)
 nfu
-git switch -c chore/update-flake-inputs
+git switch -c "chore/update-flake-inputs-$(date +%Y%m%d-%H%M)"
 git add -u && git commit -m "chore: update flake inputs" && git push -u origin HEAD
 gh pr create --fill   # main은 보호 규칙상 PR의 check 통과로만 바뀐다
+git switch main && git pull   # PR 머지 후
 
 # 2. PR 머지 후 다른 호스트에서 pull 후 적용
 git pull
@@ -186,9 +187,10 @@ git pull
 nrs                          # lock이 바뀌었으므로 --offline 불가
 
 # 3. hash가 수정됐다면 같은 방식의 PR로 저장소에 되돌린다
-git switch -c fix/<platform>-fod-hash
+git switch -c "fix/fod-hash-$(date +%Y%m%d-%H%M)"
 git add -u && git commit -m "fix: <platform> FOD hash" && git push -u origin HEAD
 gh pr create --fill
+git switch main && git pull   # PR 머지 후
 ```
 
 `--offline`은 lock이 바뀌지 않은 재적용에 사용합니다. lock 갱신 직후에는 새 store path가
