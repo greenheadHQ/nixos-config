@@ -171,13 +171,14 @@ diff에는 nixfmt 포맷 차이(함수 인자 줄바꿈)와 저장소가 유지�
 cp /tmp/hardware-configuration.nix hosts/greenhead-minipc/hardware-configuration.nix
 ```
 
-복사본에는 저장소가 유지하던 주석(`# fileSystems ... are managed by disko.nix`)이 빠져 있으니 다시 넣는다. 그리고 pre-commit hook의 `nixfmt --check`가 막지 않도록 포맷을 맞춘 뒤 커밋·푸시한다.
+복사본에는 저장소가 유지하던 주석(`# fileSystems ... are managed by disko.nix`)이 빠져 있으니 다시 넣는다. 그리고 pre-commit hook의 `nixfmt --check`가 막지 않도록 포맷을 맞춘 뒤 브랜치로 커밋·푸시한다. main은 보호 규칙상 PR로만 바뀌므로 PR은 Mac이나 GitHub 웹에서 만들어 머지하고, 머지 후 MiniPC checkout을 `git switch main && git pull`로 되돌린다.
 
 ```bash
 nixfmt hosts/greenhead-minipc/hardware-configuration.nix
+git switch -c feat/minipc-hardware-config
 git add hosts/greenhead-minipc/hardware-configuration.nix
 git commit -m "feat(minipc): 실기 hardware-configuration.nix 반영"
-git push
+git push -u origin HEAD
 ```
 
 > 이 호스트에서 처음 커밋한다면 author 정보가 없어 커밋이 실패한다. 첫 `nrs` 전이라 Home Manager가 배포하는 `~/.config/git/config`도 아직 없으므로 이 저장소에만 적용되는 `--local`로 채운다 — `--global`이 만드는 `~/.gitconfig`는 git이 XDG 설정보다 나중에 읽어서, 이후 Home Manager가 관리하는 값을 계속 덮어쓴다.

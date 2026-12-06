@@ -226,13 +226,13 @@ Copyparty Docker 이미지의 `-c` 플래그는 설정값(global, accounts)은 �
 ## 8. NixOS 배포 절차 주의사항
 
 MiniPC에 배포하려면:
-1. 로컬에서 코드 변경 → git commit → git push
+1. 로컬에서 코드 변경 → 브랜치 커밋 → PR 머지 (main은 보호 규칙상 PR로만 바뀐다)
 2. `ssh minipc` → `cd ~/Workspace/nixos-config && git pull`
 3. `nrs` (= `sudo nixos-rebuild switch --flake .`)
 
 흔한 실수:
 - 로컬 Mac에서 `nrs` 실행 → darwin-rebuild만 됨, MiniPC에는 적용 안 됨
-- git push 없이 MiniPC에서 `git pull` → 변경사항 없음
+- PR 머지 전에 MiniPC에서 `git pull` → 변경사항 없음
 - flake 기반이라 git에 추가되지 않은 파일은 빌드에 포함되지 않음
 
 ## 9. 컨테이너 재시작 후 403 에러 (세션 유실)
