@@ -395,13 +395,24 @@ test_system_bash_guard_hook_denies_direct_rebuild_and_sudo_proxy_probe() {
     'sudo -n /run/current-system/sw/bin/darwin-rebuild switch' \
     'nixos-rebuild switch' \
     'sudo -n true' \
-    'sudo -n true && nrs'
+    'sudo -n true && nrs' \
+    'darwin-rebuild --flake . switch' \
+    'sudo nixos-rebuild --flake .#greenhead-minipc switch' \
+    'sudo -u root darwin-rebuild switch' \
+    'sudo -uroot -E darwin-rebuild --flake . switch' \
+    'sudo --user=root nixos-rebuild boot --flake .' \
+    'FOO=1 env BAR=2 darwin-rebuild switch' \
+    'sudo env PATH=/x /run/current-system/sw/bin/darwin-rebuild --flake . switch' \
+    'cd repo; nixos-rebuild --fast --flake .#h test'
   # sudo 목록 조회는 적용 규칙을 확인하는 진단이라 통과해야 한다.
   _chra_assert_bash_guard allow \
     'sudo -n -ll /run/current-system/sw/bin/darwin-rebuild switch' \
     'sudo -n -l darwin-rebuild switch' \
+    'sudo -nll darwin-rebuild --flake . switch' \
     'grep -rn "darwin-rebuild switch" modules' \
+    'echo darwin-rebuild --flake . switch' \
     'darwin-rebuild --help' \
+    'nixos-rebuild list-generations' \
     'nrs' \
     'sudo -n -ll true'
 }
@@ -416,11 +427,22 @@ test_system_bash_guard_hook_denies_ssh_to_current_host() {
   _chra_assert_bash_guard deny \
     "ssh $self" \
     "ssh -o BatchMode=yes $self \"ls\"" \
-    "cd /tmp && ssh $self hostname"
+    "cd /tmp && ssh $self hostname" \
+    "ssh user@$self" \
+    "ssh greenhead@$self hostname" \
+    "ssh -p 22 -i ~/.ssh/id user@$self 'ls'" \
+    "ssh -tt -l greenhead $self" \
+    "ssh -p22 $self" \
+    "ssh ssh://user@$self:22" \
+    "ssh \"$self\" hostname" \
+    "FOO=1 ssh $self"
   _chra_assert_bash_guard allow \
     "ssh $other hostname" \
+    "ssh user@$other hostname" \
+    "ssh -l $self $other" \
     "ssh $other \"ssh $self hostname\"" \
     "ssh ${self}book" \
+    "ssh user@${self}book" \
     "man ssh; echo $self"
 }
 
