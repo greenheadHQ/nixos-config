@@ -21,7 +21,7 @@ let
 
   caddyWithPlugins = pkgs.caddy.withPlugins {
     plugins = [ "github.com/caddy-dns/cloudflare@v0.2.2" ];
-    hash = "sha256-wrfv1luQ5voxOPfcfWreRW75wWDFrGeuKteKOhT8kHc=";
+    hash = "sha256-nVNQBiT5CsTBz8cVf5OCXBEwc7oD693DX2CClZCegTc=";
   };
 
   envFilePath = "/run/caddy/env";
