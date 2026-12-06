@@ -150,6 +150,7 @@ import datetime as _dt
 import errno
 import fcntl
 import json
+import math
 import os
 import re
 import stat
@@ -439,6 +440,8 @@ def _unwrap_toml(value):
 
 
 def _values_equal(a, b) -> bool:
+    # TOML 의미 비교: bool·int·float 같은 TOML 타입 차이는 다르게, NaN끼리는 같게 본다
+    # (Python ==는 True == 1, nan != nan).
     try:
         a, b = _unwrap_toml(a), _unwrap_toml(b)
         if not _types_compatible(a, b):
@@ -447,6 +450,8 @@ def _values_equal(a, b) -> bool:
             return len(a) == len(b) and all(_values_equal(x, y) for x, y in zip(a, b))
         if _is_table(a):
             return a.keys() == b.keys() and all(_values_equal(a[key], b[key]) for key in a)
+        if isinstance(a, float) and math.isnan(a):
+            return math.isnan(b)
         return a == b
     except Exception:
         return False
@@ -1016,7 +1021,7 @@ def _mismatched_roots(text: str, expected: dict) -> list[str]:
     except tomllib.TOMLDecodeError:
         return sorted(expected)
     keys = set(actual) | set(expected)
-    return sorted(k for k in keys if actual.get(k, _ABSENT) != expected.get(k, _ABSENT))
+    return sorted(k for k in keys if not _values_equal(actual.get(k, _ABSENT), expected.get(k, _ABSENT)))
 
 
 def _template_without_projects(template):

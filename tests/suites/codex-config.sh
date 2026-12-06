@@ -178,20 +178,24 @@ PY
 # 일반 dict에 적용한 기대값과 의미가 같은지 확인한다. 두 테스트는 tomlkit의 특정 버전 동작에
 # 기대지 않도록 직렬화 단계에 손실을 주입해, 복구 경로와 거부 경로를 각각 고정한다.
 _codex_config_inject_dumps_loss() {
-  # $1 = loss mode(once|always), $2 = template, $3 = target. stdout: exit code와 로그.
-  python3 - "$CODEX_CONFIG_SCRIPT" "$1" "$2" "$3" <<'PY' 2>&1
+  # $1 = loss mode(once|always), $2 = template, $3 = target.
+  # $4/$5 = 직렬화 결과에서 바꿀 문자열과 대체 문자열 (생략 시 사용자 소유 테이블 하나를 지운다).
+  # stdout: exit code와 로그.
+  python3 - "$CODEX_CONFIG_SCRIPT" "$1" "$2" "$3" "${4:-}" "${5:-}" <<'PY' 2>&1
 import importlib.util, sys, types
 spec = importlib.util.spec_from_file_location("sync_codex_config", sys.argv[1])
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-mode, template, target = sys.argv[2], sys.argv[3], sys.argv[4]
+mode, template, target, lost, replacement = sys.argv[2:7]
+lost = lost or '[mcp_servers.user]\ncommand = "/tmp/user-mcp.sh"\n'
 real = m.tomlkit
 calls = {"n": 0}
 def lossy_dumps(doc):
     calls["n"] += 1
     text = real.dumps(doc)
     if mode == "always" or calls["n"] == 1:
-        # 사용자 소유 테이블 하나가 직렬화에서 사라지는 tomlkit 쪽 손실을 흉내 낸다.
-        text = text.replace('[mcp_servers.user]\ncommand = "/tmp/user-mcp.sh"\n', "")
+        # 직렬화 단계에서 값이 사라지거나 바뀌는 tomlkit 쪽 손실을 흉내 낸다.
+        assert lost in text, (lost, text)
+        text = text.replace(lost, replacement)
     return text
 m.tomlkit = types.SimpleNamespace(**{k: getattr(real, k) for k in dir(real) if not k.startswith("__")})
 m.tomlkit.dumps = lossy_dumps
@@ -231,6 +235,44 @@ test_codex_config_sync_refuses_write_on_unrecoverable_loss() {
   assert_contains "$output" "refusing to write"
   [[ "$(shasum -a 256 "$sandbox/target.toml")" == "$before" ]] \
     || fail "target must stay byte-identical when the semantic check fails"
+}
+
+test_codex_config_sync_preserves_nan_values() {
+  # TOML의 nan은 유효한 값이지만 따로 파싱한 NaN끼리는 !=가 참이다. 의미 검증이 이를 손실로 오판하면
+  # 정상 sync가 쓰기를 거부한다.
+  local sandbox
+  sandbox=$(new_sandbox)
+  printf '%s\n' 'model = "gpt-5.5"' > "$sandbox/template.toml"
+  printf '%s\n' 'model = "old"' 'user_ratio = nan' '' '[tools.user]' 'weights = [1.0, nan]' > "$sandbox/target.toml"
+  chmod 600 "$sandbox/target.toml"
+  python3 "$CODEX_CONFIG_SCRIPT" sync "$sandbox/template.toml" "$sandbox/target.toml" \
+    || fail "sync must accept preserved NaN values"
+  python3 - "$sandbox/target.toml" <<'PY' || fail "sync must apply the template and keep NaN values"
+import math, sys, tomllib
+data = tomllib.load(open(sys.argv[1], "rb"))
+assert data["model"] == "gpt-5.5", data
+assert math.isnan(data["user_ratio"]), data
+w = data["tools"]["user"]["weights"]
+assert w[0] == 1.0 and math.isnan(w[1]), data
+PY
+}
+
+test_codex_config_sync_rebuilds_root_when_tomlkit_changes_value_type() {
+  # Python ==는 True == 1, 1 == 1.0을 같다고 본다. 직렬화에서 TOML 타입만 바뀐 값도 손실로 감지해야 한다.
+  local sandbox output
+  sandbox=$(new_sandbox)
+  printf '%s\n' 'model = "gpt-5.5"' > "$sandbox/template.toml"
+  printf '%s\n' 'model = "old"' '' '[features]' 'user_flag = true' > "$sandbox/target.toml"
+  chmod 600 "$sandbox/target.toml"
+  output=$(_codex_config_inject_dumps_loss once "$sandbox/template.toml" "$sandbox/target.toml" \
+    'user_flag = true' 'user_flag = 1')
+  assert_contains "$output" "RC=0"
+  assert_contains "$output" "rebuilt features"
+  python3 - "$sandbox/target.toml" <<'PY' || fail "rebuilt sync result must keep the boolean type"
+import sys, tomllib
+data = tomllib.load(open(sys.argv[1], "rb"))
+assert data["features"]["user_flag"] is True, data
+PY
 }
 
 test_codex_config_repair_semantic_parse_is_lazy_unit() {
