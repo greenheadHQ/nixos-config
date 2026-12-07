@@ -219,6 +219,10 @@ git switch main && git pull   # PR 머지 후
 3단계를 빠뜨리면 그 호스트의 working tree가 dirty로 남아 다음 `nfu`가 중단되고
 (`nfu.sh`의 clean tree 게이트), 고친 hash가 다른 호스트로 전파되지 않습니다.
 
+PR의 `check` CI는 MiniPC 시스템도 빌드합니다. 그래서 Mac에서 `nfu`를 돌렸다면 NixOS 전용 FOD의
+불일치가 머지 전 PR CI에 `hash mismatch`(specified/got)로 드러나니, got 값을 PR 브랜치에 반영해 고칩니다.
+MiniPC에서 `nfu`를 돌렸다면, CI가 빌드하지 않는 macOS 전용 FOD 때문에 Mac에서 2·3단계가 여전히 필요합니다.
+
 2번째 호스트에서 `nfu`를 쓰지 않는 이유: `nfu`는 `nix flake update`를 선행하므로
 1번에서 검증·커밋한 lock이 다른 rev로 재갱신되어 멀티 호스트 동기화가 깨진다.
 
