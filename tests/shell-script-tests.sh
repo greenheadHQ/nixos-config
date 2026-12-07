@@ -300,6 +300,7 @@ run_test "deprecated stdenv predicate scan detects regression" test_deprecated_s
 run_test "SSH public key literals stay in constants.nix" test_repo_invariant_ssh_public_keys_only_in_constants
 run_test "hardware identifiers stay under hosts/" test_repo_invariant_hardware_identifiers_only_in_hosts
 run_test "fetch_github_release is not called in command substitution" test_repo_invariant_fetch_github_release_not_in_command_substitution
+run_test "scripts do not call compgen" test_repo_invariant_no_compgen_in_scripts
 run_test "repo invariant scans detect regressions" test_repo_invariant_scans_detect_regressions
 run_test "nixos nrs offline force smoke" test_nixos_nrs_offline_force_smoke
 run_test "nixos nrs no-change activates when Codex artifact missing" test_nixos_nrs_no_changes_activates_when_codex_artifact_missing
