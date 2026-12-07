@@ -193,6 +193,10 @@ gh pr create --fill
 git switch main && git pull   # PR 머지 후
 ```
 
+PR의 `check` CI는 MiniPC 시스템도 빌드합니다. 그래서 Mac에서 `nfu`를 돌렸다면 NixOS 전용 FOD의
+불일치가 머지 전 PR CI에 `hash mismatch`(specified/got)로 드러나니, got 값을 PR 브랜치에 반영해 고칩니다.
+MiniPC에서 `nfu`를 돌렸다면, CI가 빌드하지 않는 macOS 전용 FOD 때문에 Mac에서 2·3단계가 여전히 필요합니다.
+
 `--offline`은 lock이 바뀌지 않은 재적용에 사용합니다. lock 갱신 직후에는 새 store path가
 로컬에 없으면 실패하므로 온라인 `nrs`를 씁니다 (필요한 경로가 이미 store에 있으면 동작할
 수도 있으나 미리 알기 어렵습니다).

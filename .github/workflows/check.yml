@@ -56,3 +56,13 @@ jobs:
       # 중복 정의하지 않는다). 환경/도구 미가용 드라이버의 SKIP도 CI에서는 실패로 처리한다.
       - name: 통합 검증 (run-all-tests.sh)
         run: CI=1 nix develop --command bash tests/run-all-tests.sh
+
+      # MiniPC(NixOS) 시스템 전체를 빌드한다. 위 flake-check는 eval만 하고 Mac의 nfu는 자기 플랫폼만
+      # 빌드하므로, NixOS 전용 FOD의 해시 불일치(예: caddy.withPlugins 플러그인 소스)나 Linux 전용
+      # 패키지 빌드 실패가 MiniPC 배포에서야 드러났다. 저장소가 고정한 FOD는 공용 캐시에 없어 CI가
+      # 매번 새로 받아 해시를 검증한다. --keep-going은 불일치가 여럿이면 한 번에 모두 보고하게 한다.
+      # 같은 job에 두는 이유: main 보호 규칙의 필수 검사가 `check` 하나라, 별도 job은 실패해도 머지를 막지 못한다.
+      - name: MiniPC 시스템 빌드 (greenhead-minipc toplevel)
+        run: |
+          nix build --no-link --keep-going '.#nixosConfigurations.greenhead-minipc.config.system.build.toplevel'
+          df -h /
