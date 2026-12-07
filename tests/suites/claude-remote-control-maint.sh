@@ -1900,7 +1900,7 @@ EOF
 # 술어(transient 실패의 유일한 증거)와 재스캔 raw 값, 타임스탬프가 로그에 남아야
 # 라인 수 역산 없이 조사할 수 있다.
 test_claude_remote_control_maint_logs_no_server_process_diagnostics() {
-  local sandbox repo slug lock_path lock_pid rc stderr_file
+  local sandbox repo slug lock_path lock_pid rc stderr_file leftover
   sandbox="$(_claude_rc_new_sandbox)"
   _claude_rc_setup "$sandbox"
   _claude_rc_install_running_server_mocks
@@ -1945,9 +1945,9 @@ test_claude_remote_control_maint_logs_no_server_process_diagnostics() {
   # 탈락 기록은 실행별 스크래치에만 쓰고 끝나면 지운다 — 공유 고정 경로가 있으면
   # lock 없는 claude-rc ls가 진행 중인 ensure의 기록을 덮어쓴다.
   [ ! -e "$CLAUDE_RC_STATE/scan-rejects.last" ] || fail "shared scan-rejects file must not exist"
-  if compgen -G "$CLAUDE_RC_STATE/results.*.scan" >/dev/null; then
-    fail "per-run scan scratch file must be cleaned up"
-  fi
+  for leftover in "$CLAUDE_RC_STATE"/results.*.scan; do
+    [ ! -e "$leftover" ] || fail "per-run scan scratch file must be cleaned up: $leftover"
+  done
 }
 
 # launchd StandardOutPath는 append-only라 maint가 자기 로그를 LOG_MAX_BYTES 기준으로 rotate한다.
@@ -1980,7 +1980,7 @@ test_claude_remote_control_maint_rotates_ensure_log() {
 # 실패 알림만 보고도 어느 인스턴스가 왜 실패했고 무엇을 해야 하는지, 탈락 술어까지
 # 읽혀야 한다 (2026-09 no-server-process 알림 폭주 때 "failed=<path>: no-server-process"가 전부였다).
 test_claude_remote_control_maint_alert_body_explains_cause() {
-  local sandbox repo slug lock_path lock_pid rc needle
+  local sandbox repo slug lock_path lock_pid rc needle leftover
   sandbox="$(_claude_rc_new_sandbox)"
   _claude_rc_setup "$sandbox"
   _claude_rc_install_running_server_mocks
@@ -2027,9 +2027,9 @@ test_claude_remote_control_maint_alert_body_explains_cause() {
   done
   grep -Fq -- "Claude RC Ensure Failed" "$CLAUDE_RC_ALERT_LOG" && fail "english title must be gone"
   [ "$(cat "$CLAUDE_RC_STATE/last-health-state")" = failed ] || fail "failure must record failed state"
-  if compgen -G "$CLAUDE_RC_STATE/results.*.detail" >/dev/null; then
-    fail "detail scratch file must be cleaned up"
-  fi
+  for leftover in "$CLAUDE_RC_STATE"/results.*.detail; do
+    [ ! -e "$leftover" ] || fail "detail scratch file must be cleaned up: $leftover"
+  done
   return 0
 }
 

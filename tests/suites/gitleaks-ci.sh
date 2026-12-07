@@ -384,3 +384,19 @@ test_gitleaks_ci_rejects_bad_refs_and_limits_history() {
   _gitleaks_ci_run "$repo" --all "$head" 2
   _gitleaks_ci_run "$repo" 0000000000000000000000000000000000000000 "$head" 2
 }
+
+test_gitleaks_ci_ignores_caller_git_environment() {
+  local repo decoy base head clean
+  repo=$(_gitleaks_ci_repo)
+  base=$(_gitleaks_ci_git "$repo" rev-parse HEAD)
+  cat "$(dirname "$repo")/token" > "$repo/submitted.txt"
+  _gitleaks_ci_commit "$repo"
+  head=$(_gitleaks_ci_git "$repo" rev-parse HEAD)
+  # 미끼 저장소는 같은 commit ID의 head를 깨끗한 commit으로 대체한다. 호출 환경의 GIT_DIR이
+  # 검사 저장소를 미끼로 돌리면 탐지 없이 통과하므로, 실제 저장소의 탐지가 유지되어야 한다.
+  decoy="$(dirname "$repo")/decoy.git"
+  _gitleaks_ci_git "$repo" clone -q --mirror "$repo" "$decoy"
+  clean=$(_gitleaks_ci_git "$decoy" commit-tree "${base}^{tree}" -p "$base" -m clean)
+  _gitleaks_ci_git "$decoy" replace "$head" "$clean"
+  GIT_DIR="$decoy" _gitleaks_ci_run "$repo" "$base" "$head" 10
+}

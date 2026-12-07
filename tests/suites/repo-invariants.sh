@@ -3,7 +3,7 @@
 # SC2154: REPO_ROOT 등 공통 변수는 aggregator가 정의.
 # shellcheck disable=SC2154
 
-# 추적 파일만 git grep으로 본다. 세 스캔 모두 "검출 0"으로 통과하므로, 정규식이나 pathspec이
+# 추적 파일만 git grep으로 본다. 모든 스캔이 "검출 0"으로 통과하므로, 정규식이나 pathspec이
 # 무력화되면 조용히 통과한다 — 맨 아래 fixture 테스트가 정탐과 허용 경로를 함께 박제한다.
 
 # SSH 공개키 정본은 libraries/constants.nix(sshKeys·hostKeys·sshDeviceKeys)다. 다른 코드는 상수를
@@ -18,6 +18,10 @@ _REPO_INVARIANT_HARDWARE_ID_RE='(^|[^A-Za-z0-9_])(en|wl)(o[0-9]+|s[0-9]+|p[0-9]+
 # service-lib.sh의 fetch_github_release는 결과를 전역변수로 돌려준다. 명령 치환($(...)·백틱)은
 # 서브셸이라 그 전역변수가 호출자에게 돌아오지 않는다.
 _REPO_INVARIANT_FETCH_RELEASE_SUBSHELL_RE='(\$\([^)]*|`[^`]*)fetch_github_release'
+
+# devShell·CI의 비대화형 bash에는 compgen 같은 completion 내장 명령이 없다. 없는 명령은 127로 끝나
+# `if compgen ...`는 늘 거짓이 되고 `done < <(compgen ...)`는 빈 입력이 되어, 검사·정리가 조용히 사라진다.
+_REPO_INVARIANT_COMPGEN_RE='(^|[^A-Za-z0-9_.-])compgen([[:space:]]|$)'
 
 _repo_invariant_git_grep() {
   # $1 = git repo 경로, 나머지 = 정규식과 pathspec. 매치 줄(path:line:text)을 출력한다.
@@ -58,6 +62,14 @@ _scan_repo_invariant_fetch_release_subshells() {
   printf '%s\n' "$hits" | awk '!/^[^:]*:[0-9]+:[[:space:]]*#/'
 }
 
+_scan_repo_invariant_compgen() {
+  local hits
+  # 문서(.md)는 설명으로 인용할 수 있고, 이 파일은 가드의 정규식과 fixture를 담는다.
+  hits="$(_repo_invariant_git_grep "$1" "$_REPO_INVARIANT_COMPGEN_RE" -- \
+    ':(exclude,glob)**/*.md' ':(exclude)tests/suites/repo-invariants.sh')" || return 1
+  printf '%s\n' "$hits" | _repo_invariant_drop_comment_lines
+}
+
 test_repo_invariant_ssh_public_keys_only_in_constants() {
   local hits
   hits="$(_scan_repo_invariant_ssh_pubkeys "$REPO_ROOT")"
@@ -76,6 +88,13 @@ test_repo_invariant_fetch_github_release_not_in_command_substitution() {
   local hits
   hits="$(_scan_repo_invariant_fetch_release_subshells "$REPO_ROOT")"
   [[ -z "$hits" ]] || fail "fetch_github_release를 명령 치환 안에서 부르면 결과 전역변수가 사라진다 — 직접 호출할 것:
+$hits"
+}
+
+test_repo_invariant_no_compgen_in_scripts() {
+  local hits
+  hits="$(_scan_repo_invariant_compgen "$REPO_ROOT")"
+  [[ -z "$hits" ]] || fail "compgen은 devShell·CI의 비대화형 bash에 없어 조용히 실패한다 — 변수 이름은 \${!PREFIX@}, 파일 존재는 glob 루프로 확인할 것:
 $hits"
 }
 
@@ -106,6 +125,13 @@ test_repo_invariant_scans_detect_regressions() {
   # shellcheck disable=SC2016
   printf '# $(fetch_github_release) 금지\n' > "$repo/modules/svc/comment-call.sh"
 
+  mkdir -p "$repo/scripts"
+  # shellcheck disable=SC2016
+  printf 'if compgen -G "$DIR/*.tmp" >/dev/null; then echo left; fi\n' > "$repo/modules/svc/compgen-glob.sh"
+  printf 'done < <(compgen -e)\n' > "$repo/scripts/compgen-env.sh"
+  printf '# compgen 대신 이름 확장을 쓴다\n' > "$repo/modules/svc/compgen-comment.sh"
+  printf 'compgen -e 는 비대화형 bash에 없다\n' > "$repo/compgen-note.md"
+
   git -C "$repo" add -A
 
   hits="$(_scan_repo_invariant_ssh_pubkeys "$repo")"
@@ -125,4 +151,10 @@ test_repo_invariant_scans_detect_regressions() {
   assert_contains "$hits" "subshell-call.sh"
   assert_not_contains "$hits" "direct-call.sh"
   assert_not_contains "$hits" "comment-call.sh"
+
+  hits="$(_scan_repo_invariant_compgen "$repo")"
+  assert_contains "$hits" "modules/svc/compgen-glob.sh"
+  assert_contains "$hits" "scripts/compgen-env.sh"
+  assert_not_contains "$hits" "compgen-comment.sh"
+  assert_not_contains "$hits" "compgen-note.md"
 }

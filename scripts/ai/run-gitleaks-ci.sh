@@ -23,9 +23,10 @@ for commit in "$base" "$head"; do
 done
 
 # 외부 Git context가 검사 저장소·index를 다른 대상으로 돌리지 못하게 한다.
-while IFS= read -r name; do
-  case "$name" in GIT_*) unset "$name" ;; esac
-done < <(compgen -e)
+# devShell·CI의 비대화형 bash에는 compgen 같은 completion 내장 명령이 없으므로 이름 확장을 쓴다.
+for name in "${!GIT_@}"; do
+  unset "$name"
+done
 
 command -v gitleaks >/dev/null 2>&1 || fail "고정된 개발 환경의 gitleaks가 필요합니다."
 command -v python3 >/dev/null 2>&1 || fail "정책 검증용 Python이 필요합니다."

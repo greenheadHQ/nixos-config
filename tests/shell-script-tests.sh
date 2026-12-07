@@ -91,6 +91,7 @@ run_test "gitleaks CI rejects scanner errors without raw output" test_gitleaks_c
 run_test "gitleaks CI rejects internal git log failure" test_gitleaks_ci_rejects_git_log_failure_reported_as_success
 run_test "gitleaks CI preserves Git adapter exit and delegation" test_gitleaks_ci_preserves_git_adapter_exit_and_delegation
 run_test "gitleaks CI rejects bad refs and limits history" test_gitleaks_ci_rejects_bad_refs_and_limits_history
+run_test "gitleaks CI ignores caller Git environment" test_gitleaks_ci_ignores_caller_git_environment
 run_test "nrs-lock status without lock" test_nrs_lock_status_without_lock
 run_test "nrs-lock retains stopped process before timeout" test_nrs_lock_status_retains_stopped_process_before_timeout
 run_test "nrs-lock stale after timeout with stopped process" test_nrs_lock_status_stale_after_timeout_with_stopped_process
@@ -299,6 +300,7 @@ run_test "deprecated stdenv predicate scan detects regression" test_deprecated_s
 run_test "SSH public key literals stay in constants.nix" test_repo_invariant_ssh_public_keys_only_in_constants
 run_test "hardware identifiers stay under hosts/" test_repo_invariant_hardware_identifiers_only_in_hosts
 run_test "fetch_github_release is not called in command substitution" test_repo_invariant_fetch_github_release_not_in_command_substitution
+run_test "scripts do not call compgen" test_repo_invariant_no_compgen_in_scripts
 run_test "repo invariant scans detect regressions" test_repo_invariant_scans_detect_regressions
 run_test "nixos nrs offline force smoke" test_nixos_nrs_offline_force_smoke
 run_test "nixos nrs no-change activates when Codex artifact missing" test_nixos_nrs_no_changes_activates_when_codex_artifact_missing
